@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { DEV_DEFAULTS, defaultDatabaseUrl, parseEnv } from "@groot/core/env";
 
@@ -27,17 +28,58 @@ describe("env", () => {
 
   it("refuses development fallbacks in production", () => {
     expect(() => parseEnv({ NODE_ENV: "production" })).toThrow(
-      /JWT_SECRET_KEY, ADMIN_AUTH_KEY, ORIGIN, RP_ID/,
+      /JWT_SECRET_KEY, ADMIN_AUTH_KEY, ORIGIN$/m,
     );
     const env = parseEnv({
       NODE_ENV: "production",
       JWT_SECRET_KEY: "x".repeat(40),
-      ADMIN_AUTH_KEY: "admin",
+      ADMIN_AUTH_KEY: "a-strong-admin-key-with-enough-entropy",
       ORIGIN: "https://app.example.com",
-      RP_ID: "app.example.com",
     });
     expect(env.ORIGIN).toBe("https://app.example.com");
+    expect(env.RP_ID).toBe("app.example.com");
     expect(env.DATABASE_URL).toBe("file:/data/prod.db");
+  });
+
+  it("takes RP_ID from ORIGIN's hostname, unless it is set", () => {
+    expect(parseEnv({}).RP_ID).toBe("localhost");
+    expect(parseEnv({ ORIGIN: "https://app.example.com:8443" }).RP_ID).toBe("app.example.com");
+    expect(parseEnv({ ORIGIN: "https://app.example.com", RP_ID: "example.com" }).RP_ID).toBe(
+      "example.com",
+    );
+  });
+
+  it("refuses a short ADMIN_AUTH_KEY in production, as it does a short JWT_SECRET_KEY", () => {
+    // The key is the only guard on user management and can be guessed online.
+    for (const ADMIN_AUTH_KEY of ["a", "admin", "x".repeat(31)]) {
+      expect(() =>
+        parseEnv({
+          NODE_ENV: "production",
+          JWT_SECRET_KEY: "x".repeat(40),
+          ADMIN_AUTH_KEY,
+          ORIGIN: "https://app.example.com",
+          RP_ID: "app.example.com",
+        }),
+      ).toThrow(/ADMIN_AUTH_KEY/);
+    }
+  });
+
+  it("boots in production with the keys the CI workflow ships for it", () => {
+    // The step that starts the built bundle carries its own secrets. They are
+    // read from the file itself, so a key that stops clearing the minimum fails here.
+    const workflow = readFileSync(".github/workflows/test.yml", "utf8");
+    const step = workflow.slice(workflow.indexOf("name: Pruned production boot"));
+    const ci = Object.fromEntries(
+      [
+        ...step
+          .slice(step.indexOf("env:"), step.indexOf("run:"))
+          .matchAll(/^\s+([A-Z_]+): (.+)$/gm),
+      ].map(([, key, value]) => [key!, value!]),
+    );
+    expect(Object.keys(ci)).toEqual(
+      expect.arrayContaining(["NODE_ENV", "JWT_SECRET_KEY", "ADMIN_AUTH_KEY", "ORIGIN"]),
+    );
+    expect(() => parseEnv(ci)).not.toThrow();
   });
 
   it("keeps an explicit DATABASE_URL in every environment", () => {

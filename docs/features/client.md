@@ -95,14 +95,17 @@ keeps the JWT in an HttpOnly `token` cookie, so the store holds only the user:
 
 | Member                                          | Does                                                                                            |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `user`, `isAuthenticated`, `hasCheckedAuth`     | The signed-in `SessionUser` (`{ id, email, name }`); whether `checkAuth()` settled              |
+| `user`, `isAuthenticated`, `hasCheckedAuth`     | The signed-in `SessionUser` (`{ id, email, name, isAdmin }`); whether `checkAuth()` settled     |
+| `selectAuthStatus(state)`                       | The session as one value: `unknown`, `signedOut`, or `signedIn` with its `user`                 |
 | `login(email, password)` / `loginWithPasskey()` | Sign in (`POST /auth/login`, or the WebAuthn ceremony); resolve with the user, or reject        |
 | `setup({ email, password, name? })`             | First-run setup (`POST /auth/setup`): create the first account and sign in; 403 once one exists |
-| `logout()`                                      | `POST /auth/logout`, then ends the local session; never rejects                                 |
+| `logout()`                                      | `POST /auth/logout`, then ends the local session; rejects on a network error or 5xx             |
 | `checkAuth()`                                   | Resolves the session from the cookie on app load (`GET /auth/me`)                               |
 | `generation`, `clearAuth()`                     | Bumped on every sign-in/out; end the local session without a server call                        |
 | `loginErrorDescription(error, fallback)`        | The sign-in failure wording: a 401 is "Invalid email or password.", the rest is `describeError` |
 
+A failed sign-in changes nothing (a signed-in user stays signed in), and a
+`checkAuth()` answer that arrives after a sign-in or sign-out is dropped.
 The store installs the 401 hook: a 401 for a request sent during the current
 session clears it, so `ProtectedRoute` redirects to `/login`. A 401 for a
 request sent before the last sign-in or sign-out is ignored.
@@ -202,7 +205,7 @@ keeps data and editor apart:
 
 ## UI system
 
-Primitives live in [`@groot/ui`](../../packages/ui) (shadcn-style, on Radix
+Primitives live in [`@groot/ui`](../../packages/ui) (shadcn-style, on Base UI
 and cva); page chrome (`PageLayout`, `PageContainer`, `Section`) lives in
 `@groot/shell/components/layout/`. Tailwind v4 is configured CSS-first in
 `packages/shell/src/index.css`, which also defines the tokens. Which primitive

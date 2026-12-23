@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { FileJson, Palette, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
+import { FileJson, Palette, Plug, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
 import { AccountSettings } from "@groot/shell/components/AccountSettings";
 import { AppSettings } from "@groot/shell/components/AppSettings";
+import { McpSettings } from "@groot/shell/components/McpSettings";
 import { PasskeyManager } from "@groot/shell/components/PasskeyManager";
 import { ThemeSettings } from "@groot/shell/components/ThemeSettings";
 
@@ -38,7 +39,7 @@ export const DEFAULT_SETTINGS_SECTIONS: SettingsSection[] = [
     icon: UserRound,
     description: "Your profile and sign-in identity.",
     keywords: ["profile", "user", "me"],
-    items: [{ label: "Name" }, { label: "Email" }, { label: "User ID" }],
+    items: [{ label: "Name" }, { label: "Email" }],
     element: <AccountSettings />,
   },
   {
@@ -75,6 +76,29 @@ export const DEFAULT_SETTINGS_SECTIONS: SettingsSection[] = [
     ],
     items: [{ label: "Add a passkey" }, { label: "Your passkeys", keywords: ["rename", "delete"] }],
     element: <PasskeyManager />,
+  },
+  {
+    id: "mcp",
+    label: "MCP",
+    group: "Personal",
+    icon: Plug,
+    description: "Connect AI clients to this app over the Model Context Protocol.",
+    keywords: [
+      "mcp",
+      "model context protocol",
+      "api key",
+      "token",
+      "oauth",
+      "claude",
+      "ai",
+      "agent",
+    ],
+    items: [
+      { label: "MCP server URL" },
+      { label: "API keys", keywords: ["create", "delete", "bearer"] },
+      { label: "Connected apps", keywords: ["disconnect", "revoke", "oauth"] },
+    ],
+    element: <McpSettings />,
   },
   {
     id: "configuration",

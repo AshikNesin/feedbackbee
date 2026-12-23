@@ -58,7 +58,14 @@ import { Table, TableBody } from "@groot/ui/table";
 import { Tabs, TabsList } from "@groot/ui/tabs";
 import { Textarea } from "@groot/ui/textarea";
 import { Text } from "@groot/ui/typography";
+import { useBackToClose } from "@groot/ui/use-back-to-close";
 import { FluidHighlight, spring, useModalPresence } from "@groot/ui/motion";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@groot/ui/collapsible";
+import { ContextMenu, ContextMenuContent, ContextMenuItem } from "@groot/ui/context-menu";
+import { Item, ItemContent, ItemTitle } from "@groot/ui/item";
+import { SearchSelect } from "@groot/ui/search-select";
+import { Switch } from "@groot/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@groot/ui/toggle-group";
 
 // The @groot/ui barrel, alongside the subpaths above.
 import { Button as ButtonFromBarrel, Toaster as ToasterFromBarrel } from "@groot/ui";
@@ -157,18 +164,23 @@ import { kv } from "@groot/core/kv";
 import { getContentType, sanitizeFileName } from "@groot/core/storage/storage.utils";
 import type { FileInfo } from "@groot/core/storage/storage.service";
 
-// @groot/ai: the barrel and every explicit subpath.
+// @groot/ai: the barrel and its explicit subpaths.
 import {
   AI,
   AIClient,
+  buildProviders,
+  createModelCatalog,
+  createModels,
   definePrompt,
+  gatewayAccount,
   getModelCapabilities,
   maxReasoningEffort,
-  resolveModel,
   toPiContext,
-  zodToTypeBox,
+  zodToSchema,
+  type ModelConfig,
   type PromptDefinition,
   type PromptMessage,
+  type RoleSpecs,
 } from "@groot/ai";
 import { AIClient as AIClientFromModule, type CompleteParams } from "@groot/ai/client";
 import {
@@ -176,18 +188,18 @@ import {
   type ModelCapabilities,
 } from "@groot/ai/capabilities";
 import { toPiContext as toPiContextFromModule } from "@groot/ai/messages";
-import { resolveModel as resolveModelFromModule } from "@groot/ai/model";
 import { definePrompt as definePromptFromModule } from "@groot/ai/prompt";
-import { zodToTypeBox as zodToTypeBoxFromModule } from "@groot/ai/schema";
-import { registerFauxProvider, type FauxResponseStep } from "@groot/ai/testing";
-import { Type, type AIConfig, type AnyModel } from "@groot/ai/types";
+import { zodToSchema as zodToSchemaFromModule } from "@groot/ai/schema";
+import { detectEndpoint, discoverModels, PROVIDER_TEMPLATES } from "@groot/ai/discovery";
+import { createFauxAI, type FauxResponseStep } from "@groot/ai/testing";
+import type { ModelProvider, Schema } from "@groot/ai/types";
 
 // typeof checks: the imported values carry the shapes downstream code relies on.
 const checks = {
   restoredKit: [Alert, Pagination, Select, Tooltip, addBreadcrumb, logPerformance, copyFile],
   uiBarrel: [ButtonFromBarrel, ToasterFromBarrel, Form, Field],
   uiMotion: [FluidHighlight, spring.slow, useModalPresence],
-  uiHotkeys: [formatShortcut, isEditable, useHotkey],
+  uiHotkeys: [formatShortcut, isEditable, useHotkey, useBackToClose],
   uiKit: [
     Badge,
     UiBreadcrumb,
@@ -229,6 +241,19 @@ const checks = {
     TabsList,
     Textarea,
     Text,
+    Collapsible,
+    CollapsibleContent,
+    CollapsibleTrigger,
+    ContextMenu,
+    ContextMenuContent,
+    ContextMenuItem,
+    Item,
+    ItemContent,
+    ItemTitle,
+    SearchSelect,
+    Switch,
+    ToggleGroup,
+    ToggleGroupItem,
   ],
   jobsServer: [
     addJobFromBarrel,
@@ -315,14 +340,18 @@ const checks = {
     getModelCapabilities,
     capabilitiesFromModule,
     maxReasoningEffort,
-    resolveModel,
-    resolveModelFromModule,
+    buildProviders,
+    createModelCatalog,
+    createModels,
+    gatewayAccount,
+    detectEndpoint,
+    discoverModels,
+    PROVIDER_TEMPLATES,
     toPiContext,
     toPiContextFromModule,
-    zodToTypeBox,
-    zodToTypeBoxFromModule,
-    Type,
-    registerFauxProvider,
+    zodToSchema,
+    zodToSchemaFromModule,
+    createFauxAI,
   ],
 };
 export { checks };
@@ -414,8 +443,10 @@ const commandGroups: CommandGroupEntry[] = [
 // compiler and linter both treat each as used kit surface.
 export type JobHandlerPrompt = PromptDefinition<string, JobStats>;
 export type AiMessage = PromptMessage;
-export type AiConfigShape = AIConfig;
-export type AiModel = AnyModel;
+export type AiModelConfig = ModelConfig;
+export type AiRoles = RoleSpecs<"writer" | "reader">;
+export type AiProvider = ModelProvider;
+export type AiSchema = Schema;
 export type AiCapabilities = ModelCapabilities;
 export type AiComplete = CompleteParams;
 export type AiFauxStep = FauxResponseStep;

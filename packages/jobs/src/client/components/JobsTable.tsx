@@ -18,11 +18,14 @@ import { formatJobId } from "@groot/jobs/client/utils";
 import type { Job, JobAction } from "@groot/jobs/client/types";
 import { JOB_ACTION_UI, JOBS_PAGE_SIZE, stateLabel } from "@groot/jobs/client/constants";
 import { useJobActions } from "@groot/jobs/client/useJobActions";
-import { allowedJobActions } from "../../lifecycle";
+import { JOB_ACTIONS, allowedJobActions, canApplyJobAction } from "../../lifecycle";
 import { JobsTableSkeleton } from "./skeletons";
 import { ChevronRight, FileText, MoreVertical, Play, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
+
+/** "Only completed and failed jobs can be re-run", from the transition table. */
+const RERUN_HINT = `Only ${JOB_ACTIONS.rerun.map((state) => stateLabel(state).toLowerCase()).join(" and ")} jobs can be re-run`;
 
 /** One grid for the header and every row: job · status · menu on mobile, 12 columns from md. */
 const ROW_GRID = "grid-cols-[minmax(0,1fr)_auto_auto] md:grid-cols-12";
@@ -58,8 +61,13 @@ export function JobsTable({
 }: Props) {
   const { run, rerunMany, purge } = useJobActions();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const selectedIds = jobs.filter((job) => selected.has(job.id)).map((job) => job.id);
-  const allSelected = jobs.length > 0 && selectedIds.length === jobs.length;
+  const selectedJobs = jobs.filter((job) => selected.has(job.id));
+  const allSelected = jobs.length > 0 && selectedJobs.length === jobs.length;
+  // The job state machine allows a re-run only from a finished state, so the
+  // bulk re-run sends (and counts) just those; the server would refuse the rest.
+  const rerunIds = selectedJobs
+    .filter((job) => canApplyJobAction("rerun", job.state))
+    .map((job) => job.id);
 
   const toggle = (jobId: string) =>
     setSelected((prev) => {
@@ -69,15 +77,21 @@ export function JobsTable({
     });
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(jobs.map((job) => job.id)));
   const rerunSelected = async () => {
-    if (await rerunMany(selectedIds)) setSelected(new Set());
+    if (await rerunMany(rerunIds)) setSelected(new Set());
   };
 
   const sectionActions = (
     <>
-      {selectedIds.length > 0 && (
-        <Button variant="outline" size="sm" onClick={() => void rerunSelected()}>
+      {selectedJobs.length > 0 && (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void rerunSelected()}
+          disabled={rerunIds.length === 0}
+          title={rerunIds.length < selectedJobs.length ? RERUN_HINT : undefined}
+        >
           <Play className="size-3.5" />
-          Rerun {selectedIds.length}
+          Rerun {rerunIds.length}
         </Button>
       )}
       {state !== "all" && (
@@ -102,80 +116,18 @@ export function JobsTable({
     >
       <div className="space-y-3">
         <Card className="gap-0 overflow-hidden p-0">
-          {error && jobs.length === 0 ? (
-            <ErrorState
-              title="Couldn't load jobs"
-              description={error}
-              action={
-                onErrorRetry && (
-                  <Button variant="outline" size="sm" onClick={onErrorRetry}>
-                    <RefreshCw className="size-3.5" />
-                    Retry
-                  </Button>
-                )
-              }
-            />
-          ) : loading && jobs.length === 0 ? (
-            <JobsTableSkeleton />
-          ) : jobs.length === 0 ? (
-            <EmptyState
-              icon={FileText}
-              title="No jobs found"
-              description={
-                state !== "all"
-                  ? `No ${stateLabel(state).toLowerCase()} jobs`
-                  : "The queue is empty"
-              }
-            />
-          ) : (
-            <div role="table" aria-label="Jobs">
-              <div role="rowgroup" className="border-b border-border/60">
-                <div role="row" className={cn("grid items-center gap-4 px-4 py-2.5", ROW_GRID)}>
-                  <div
-                    role="columnheader"
-                    className={cn(tableColumnHeaderClass, "flex items-center gap-3 md:col-span-5")}
-                  >
-                    <Checkbox
-                      checked={allSelected}
-                      onCheckedChange={toggleAll}
-                      aria-label="Select all"
-                      className="size-3.5"
-                    />
-                    <span>Job</span>
-                  </div>
-                  <div role="columnheader" className={cn(tableColumnHeaderClass, "md:col-span-2")}>
-                    Status
-                  </div>
-                  <div
-                    role="columnheader"
-                    className={cn(tableColumnHeaderClass, "hidden md:col-span-2 md:block")}
-                  >
-                    Created
-                  </div>
-                  <div
-                    role="columnheader"
-                    className={cn(tableColumnHeaderClass, "hidden md:col-span-2 md:block")}
-                  >
-                    Started
-                  </div>
-                  <div role="columnheader" className="md:col-span-1">
-                    <span className="sr-only">Actions</span>
-                  </div>
-                </div>
-              </div>
-              <div role="rowgroup" className="divide-y divide-border/40">
-                {jobs.map((job) => (
-                  <JobRow
-                    key={job.id}
-                    job={job}
-                    selected={selected.has(job.id)}
-                    onToggle={() => toggle(job.id)}
-                    onAction={(action) => void run(action, job)}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
+          <JobsTableBody
+            jobs={jobs}
+            loading={loading}
+            error={error}
+            onErrorRetry={onErrorRetry}
+            state={state}
+            allSelected={allSelected}
+            onToggleAll={toggleAll}
+            selected={selected}
+            onToggleJob={toggle}
+            onAction={(action, job) => void run(action, job)}
+          />
         </Card>
 
         {total > JOBS_PAGE_SIZE && (
@@ -205,6 +157,108 @@ export function JobsTable({
         )}
       </div>
     </Section>
+  );
+}
+
+function JobsTableBody({
+  jobs,
+  loading,
+  error,
+  onErrorRetry,
+  state,
+  allSelected,
+  onToggleAll,
+  selected,
+  onToggleJob,
+  onAction,
+}: {
+  jobs: Job[];
+  loading: boolean;
+  error?: string | null;
+  onErrorRetry?: () => void;
+  state: string;
+  allSelected: boolean;
+  onToggleAll: () => void;
+  selected: ReadonlySet<string>;
+  onToggleJob: (jobId: string) => void;
+  onAction: (action: JobAction, job: Job) => void;
+}) {
+  if (error && jobs.length === 0) {
+    return (
+      <ErrorState
+        title="Couldn't load jobs"
+        description={error}
+        action={
+          onErrorRetry && (
+            <Button variant="outline" size="sm" onClick={onErrorRetry}>
+              <RefreshCw className="size-3.5" />
+              Retry
+            </Button>
+          )
+        }
+      />
+    );
+  }
+  if (loading && jobs.length === 0) return <JobsTableSkeleton />;
+  if (jobs.length === 0) {
+    return (
+      <EmptyState
+        icon={FileText}
+        title="No jobs found"
+        description={
+          state !== "all" ? `No ${stateLabel(state).toLowerCase()} jobs` : "The queue is empty"
+        }
+      />
+    );
+  }
+  return (
+    <div role="table" aria-label="Jobs">
+      <div role="rowgroup" className="border-b border-border/60">
+        <div role="row" className={cn("grid items-center gap-4 px-4 py-2.5", ROW_GRID)}>
+          <div
+            role="columnheader"
+            className={cn(tableColumnHeaderClass, "flex items-center gap-3 md:col-span-5")}
+          >
+            <Checkbox
+              checked={allSelected}
+              onCheckedChange={onToggleAll}
+              aria-label="Select all"
+              className="size-3.5"
+            />
+            <span>Job</span>
+          </div>
+          <div role="columnheader" className={cn(tableColumnHeaderClass, "md:col-span-2")}>
+            Status
+          </div>
+          <div
+            role="columnheader"
+            className={cn(tableColumnHeaderClass, "hidden md:col-span-2 md:block")}
+          >
+            Created
+          </div>
+          <div
+            role="columnheader"
+            className={cn(tableColumnHeaderClass, "hidden md:col-span-2 md:block")}
+          >
+            Started
+          </div>
+          <div role="columnheader" className="md:col-span-1">
+            <span className="sr-only">Actions</span>
+          </div>
+        </div>
+      </div>
+      <div role="rowgroup" className="divide-y divide-border/40">
+        {jobs.map((job) => (
+          <JobRow
+            key={job.id}
+            job={job}
+            selected={selected.has(job.id)}
+            onToggle={() => onToggleJob(job.id)}
+            onAction={(action) => onAction(action, job)}
+          />
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -268,15 +322,17 @@ function JobRow({
       </div>
       <div role="cell" className="flex items-center justify-end gap-2 md:col-span-1">
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Actions for job ${label}`}
-              className="relative z-10 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:data-[state=open]:opacity-100"
-            >
-              <MoreVertical className="size-3.5" />
-            </Button>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Actions for job ${label}`}
+                className="relative z-10 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 md:data-popup-open:opacity-100"
+              />
+            }
+          >
+            <MoreVertical className="size-3.5" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {allowedJobActions(job.state).map((action) => {

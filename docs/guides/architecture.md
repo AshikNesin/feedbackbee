@@ -15,6 +15,7 @@ packages/core/src/                 # Boilerplate (synced)
 ├── types.ts                       # AppEnv (Hono generics), AuthUser
 ├── database/                      # db handle (index.ts), core tables (schema.ts), Node driver (node.ts), D1 migrator (d1.ts)
 ├── auth/ passkey/ settings/       # Reusable feature modules (routes + service + schema); import the module, there is no barrel
+├── mcp/                           # MCP endpoint, its OAuth 2.1 server and API keys (features/mcp.md)
 ├── storage/                       # StorageAdapter contract, local/R2/memory adapters, routes
 ├── kv/ logger/ errors/            # kv table store · structured logger + breadcrumbs · HttpError, Boom, toHttpError, reporting seam
 ├── session/                       # startSession() / endSession() / requireSession guard; JWT (token.ts), cookie (cookie.ts)
@@ -30,6 +31,7 @@ apps/web/src/server/               # App-owned (not synced)
 ├── entry.node.ts · entry.worker.ts
 ├── db/schema.ts                   # app tables; drizzle-kit entry (re-exports core + jobs tables)
 ├── db/node.ts                     # openDatabase(url): SQLite with migrations applied (Node entry, scripts, tests)
+├── mcp/server.ts                  # createMcpServer(caller): the app's MCP tools
 └── api/<feature>/                 # feature.routes.ts, .service.ts, .schema.ts, .jobs.ts
 ```
 
@@ -38,8 +40,8 @@ apps/web/src/server/               # App-owned (not synced)
 ```
 HTTP request
   → requestLoggerMiddleware   request id (x-request-id), child logger, AsyncLocalStorage context, one log line
-  → cors                      config.cors.origins (empty = reflect the requesting origin)
-  → bodyLimit                 1 MB on /api/*, unless the matched route declares its own (routeBodyLimit)
+  → cors                      config.cors.origins + the app's own ORIGIN, with credentials
+  → bodyLimit                 1 MB on /api/*; a route that declares its own (routeBodyLimit) owns its limit
   → router                    new Hono<AppEnv>() mounted by createWebApp() in apps/web/src/server/app.ts
   → handler                   await parseBody(c, schema) → service → ok(c, data, status?)
   → service                   Drizzle query builder → SQLite
@@ -104,17 +106,17 @@ both entries, `scripts/seed.ts` and the test setup go through
 config, registers the job handlers and builds the app. A runtime supplies only
 its env source and adapters:
 
-|                | `entry.node.ts`                                                                                                                                       | `entry.worker.ts`                                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| env            | `process.env` (+ `.env` via `process.loadEnvFile` when present)                                                                                       | Worker vars + secrets bindings                                                          |
-| db             | `openDatabase(DATABASE_URL)` (`db/node.ts`), migrates on boot                                                                                         | `drizzle(env.DB)` (D1); `migrateD1()` on the first request of an isolate                |
-| storage        | `localStorage(uploadsRoot(env))`: `UPLOADS_DIR`, else `uploads/` next to the SQLite file in production (`/data/uploads`), `./local/uploads` otherwise | `r2Storage(env.STORAGE)` when the bucket is bound                                       |
-| client address | `peerClientAddress(getConnInfo)`: the socket peer, or the hop a `TRUSTED_PROXIES` proxy vouches for                                                   | `cloudflareClientAddress`: `cf-connecting-ip`                                           |
-| rate limits    | `memoryRateLimitStore()`                                                                                                                              | `cloudflareRateLimitStore(env)`: the `*_RATE_LIMITER` bindings, else per-isolate memory |
-| errors         | `@sentry/node` when `config.sentry.dsn` is set                                                                                                        | `@sentry/cloudflare` `withSentry`, same config                                          |
-| client         | Vite middleware (dev) / `dist/client` + SPA fallback (prod)                                                                                           | Static Assets; `run_worker_first` for `/api/*`, `/health`, `/ready`                     |
-| jobs           | `startWorkers()` poller when `config.jobs.enabled`                                                                                                    | `scheduled` handler → `runTick()`                                                       |
-| shutdown       | `SIGTERM` / `SIGINT` → `/health` 503 → stop workers → close                                                                                           | n/a                                                                                     |
+|                | `entry.node.ts`                                                                                                                                       | `entry.worker.ts`                                                                                         |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| env            | `process.env` (+ `.env` via `process.loadEnvFile` when present)                                                                                       | Worker vars + secrets bindings                                                                            |
+| db             | `openDatabase(DATABASE_URL)` (`db/node.ts`), migrates on boot                                                                                         | `drizzle(env.DB)` (D1); `migrateD1()` on the first request of an isolate                                  |
+| storage        | `localStorage(uploadsRoot(env))`: `UPLOADS_DIR`, else `uploads/` next to the SQLite file in production (`/data/uploads`), `./local/uploads` otherwise | `r2Storage(env.STORAGE)` when the bucket is bound                                                         |
+| client address | `peerClientAddress(getConnInfo)`: the socket peer, or the hop a `TRUSTED_PROXIES` proxy vouches for                                                   | `cloudflareClientAddress`: `cf-connecting-ip`                                                             |
+| rate limits    | `memoryRateLimitStore()`                                                                                                                              | `cloudflareRateLimitStore(env)`: the `*_RATE_LIMITER` bindings, else per-isolate memory                   |
+| errors         | `@sentry/node` when `config.sentry.dsn` is set                                                                                                        | `@sentry/cloudflare` `withSentry`, same config                                                            |
+| client         | Vite middleware (dev) / `dist/client` + SPA fallback (prod); `isServerRoute()` keeps the app's own paths                                              | Static Assets; `run_worker_first` for `/api/*`, `/health`, `/ready`, `/mcp`, `/oauth/*`, `/.well-known/*` |
+| jobs           | `startWorkers()` poller when `config.jobs.enabled`                                                                                                    | `scheduled` handler → `runTick()`                                                                         |
+| shutdown       | `SIGTERM` / `SIGINT` → `/health` 503 → stop workers → close                                                                                           | n/a                                                                                                       |
 
 Core stays runtime-neutral: Web APIs only (`crypto.subtle`, `fetch`,
 `TextEncoder`), with `node:` imports confined to `database/node.ts`,
@@ -204,15 +206,28 @@ optional TTL; app settings and passkey challenges use it. See [KV](../features/k
 
 ## Authentication
 
-| Layer     | Routes                                                                         | Requirement                                                                            |
-| --------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| Public    | `POST /api/v1/auth/login`, `POST /api/v1/passkey/login/*`, `/health`, `/ready` | none (login routes: 20 requests / 15 min per IP)                                       |
-| Setup     | `GET` / `POST /api/v1/auth/setup`                                              | none, but `POST` only succeeds while no user exists (403 after; rate-limited as login) |
-| Protected | everything else under `/api/v1`                                                | JWT in the `token` httpOnly cookie or `Authorization: Bearer …` (`requireSession`)     |
-| Admin     | `POST` / `GET /api/v1/auth/users`                                              | `X-Admin-Auth-Key` equal to `ADMIN_AUTH_KEY` (`adminAuthMiddleware`)                   |
+| Layer     | Routes                                                                         | Requirement                                                                                       |
+| --------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| Public    | `POST /api/v1/auth/login`, `POST /api/v1/passkey/login/*`, `/health`, `/ready` | none (login routes: 20 requests / 15 min per IP)                                                  |
+| Setup     | `GET` / `POST /api/v1/auth/setup`                                              | none, but `POST` only succeeds while no user exists (403 after; rate-limited as login)            |
+| Protected | everything else under `/api/v1`                                                | JWT in the `token` httpOnly cookie or `Authorization: Bearer …` (`requireSession`)                |
+| Admin     | `/api/v1/jobs` (the dashboard's API)                                           | a session whose account has `isAdmin` (`requireAdmin`): 403 for any other session                 |
+| Admin key | `POST` / `GET /api/v1/auth/users`                                              | `X-Admin-Auth-Key` equal to `ADMIN_AUTH_KEY` (`adminAuthMiddleware`); 10 requests / 15 min per IP |
+| MCP       | `/mcp`                                                                         | `Authorization: Bearer` with an OAuth access token or an API key ([MCP](../features/mcp.md))      |
+| OAuth     | `/oauth/*`, `/.well-known/oauth-*`                                             | none (the `/oauth/*` endpoints: 60 requests / 15 min per IP)                                      |
 
-Passwords are PBKDF2-SHA256 (100,000 iterations through WebCrypto); tokens are
-HS256 via jose, valid for `config.auth.jwtExpiresIn` (30 days).
+The first account (first-run setup) is an admin. `isAdmin` is read from the
+account's row on every request, never from the session token, so promoting or
+demoting an account takes effect at once.
+
+Passwords are PBKDF2-SHA256 through WebCrypto, at `config.auth.passwordIterations`
+(100,000 by default: the most Cloudflare Workers allows, and what fits its free-plan
+CPU budget). A hash stores the count it was made with, so one from another count still
+verifies, and the next login re-hashes it: changing the count needs no migration. A
+deployment on Node only can raise it, but only if the same database will never be served
+by Workers, which would then verify each hash at several times the cost. The config
+reference has the setting. Tokens are HS256 via jose, valid for
+`config.auth.jwtExpiresIn` (30 days).
 
 The session is one module, `@groot/core/session`
 (`packages/core/src/session/index.ts`). A sign-in path (password login,
@@ -221,8 +236,13 @@ return the account; the route then calls `startSession(c, account)` once,
 which mints the token, sets the cookie and returns the body every sign-in
 route sends, `{ token, user }` (`SignInResponse`, with `user` exactly the
 `SessionUser` fields; the token is for non-browser clients). `endSession(c)`
-clears the cookie. `requireSession` is the guard: it reads the cookie, else the
-bearer token, verifies it, checks the account still exists and sets
+clears the cookie and ends the account's sessions: it bumps the account's
+`tokenVersion`, and a token is minted with that value, so every outstanding
+token of the account stops working, on every device. That is how a stolen
+token is cut off, since its owner cannot say which one it is. A JWT cannot be
+revoked on its own. `requireSession` is the guard: it reads the cookie, else the
+bearer token, verifies it, checks the account still exists and that the token
+is of its current `tokenVersion`, and sets
 `c.get("user")`. It alone answers 401 `SESSION_INVALID`, the code the client
 signs out on (R9); a wrong password or passkey is a plain 401 `UNAUTHORIZED`.
 `jwtAuthMiddleware`, `utils/jwt.utils` and `utils/auth-cookie.utils` remain as

@@ -4,9 +4,9 @@
     "repo": "https://github.com/AshikNesin/groot"
   },
   "last_sync": {
-    "version": "3.2.1",
-    "commit": "8ef2973318e178ab4662ed11e3a4324d97f74a04",
-    "date": "2026-11-08T20:13:51.788Z"
+    "version": "3.6.0",
+    "commit": "2367dbb2975c05b298659efa2823c4faa8410194",
+    "date": "2026-12-23T11:14:16.676Z"
   },
   "additional_exclusions": [
     "vitest.config.worker.ts",
@@ -24,6 +24,8 @@
     "docs/WIDGET.md",
     "docs/screenshots/**",
     "tests/server/jobs/**",
+    "tests/server/api/mcp.test.ts",
+    "tests/server/api/storage-folder-download.test.ts",
     "tests/server/api/storage.test.ts",
     "tests/server/api/todos.test.ts",
     "tests/server/app/todo.jobs.test.ts",

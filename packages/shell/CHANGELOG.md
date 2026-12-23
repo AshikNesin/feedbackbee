@@ -1,5 +1,220 @@
 # @groot/shell
 
+## 3.3.0
+
+### Minor Changes
+
+- [#181](https://github.com/AshikNesin/groot/pull/181) [`63e6b2c`](https://github.com/AshikNesin/groot/commit/63e6b2ca5bf6b38abe3996e84e52cfa9817e48d3) Thanks [@AshikNesin](https://github.com/AshikNesin)! - feat(core, shell): a remote MCP server out of the box, with OAuth 2.1 and API keys
+  
+  Every app now serves the Model Context Protocol at `/mcp` over Streamable HTTP
+  (the 2026-07-28 revision: no sessions, `server/discover`), with 2025-era
+  clients served statelessly unless `config.mcp.legacyClients` is off. There is
+  no HTTP+SSE transport. `createMcpRoutes({ server })` in
+  `@groot/core/mcp/mcp.routes` mounts it; the app registers tools in
+  `apps/web/src/server/mcp/server.ts` (todo tools and `whoami` ship as examples).
+  
+  Clients sign in through a built-in OAuth 2.1 authorization server (PKCE S256,
+  Client ID Metadata Documents, dynamic client registration, RFC 8707
+  resources, RFC 9207 `iss`, rotating refresh tokens, revocation, RFC 9728 and
+  RFC 8414 discovery) with a consent page at `/connect`, or with an API key
+  (`Authorization: Bearer groot_sk_…`). Settings gains an MCP section: the
+  endpoint URL, API keys, and connected apps. New tables `api_keys`,
+  `oauth_clients` and `oauth_grants` come with migration `0008`. Workers route
+  `/mcp`, `/oauth/*` and `/.well-known/*` to the Worker (`run_worker_first`).
+
+- [#183](https://github.com/AshikNesin/groot/pull/183) [`e043e05`](https://github.com/AshikNesin/groot/commit/e043e051dc111145eec037d4277422c963a07680) Thanks [@AshikNesin](https://github.com/AshikNesin)! - feat(core, shell): download a storage folder as a streamed ZIP
+  
+  `GET /api/v1/storage/folders/download?folderPath=docs/` returns the folder
+  (sub-folders and empty folders included) as a ZIP, or the whole bucket when
+  `folderPath` is omitted. The archive is streamed: each file is opened when the
+  archive reaches it and copied through chunk by chunk, so memory holds one
+  chunk, not the folder, on Node and Workers alike. Entries are stored, not
+  deflated (no CPU cost), so `Content-Length` is exact and browsers show
+  progress. Classic ZIP limits apply: 65,535 entries and 4 GiB (`413` past them).
+  
+  `StorageAdapter` gains an optional `stream(key)`, implemented by all three
+  adapters; `openStream(adapter, key)` falls back to `get` for an adapter
+  without it, so custom adapters keep working unchanged. Folder rows in the
+  storage page gain a "Download" action that lets the browser stream the ZIP
+  straight to disk. `buildUrl` is now exported from `@groot/shell/lib/api`.
+
+### Patch Changes
+
+- [#187](https://github.com/AshikNesin/groot/pull/187) [`73cbd66`](https://github.com/AshikNesin/groot/commit/73cbd6615058edb5877aa02a13cf0a902c8e5d39) Thanks [@AshikNesin](https://github.com/AshikNesin)! - fix: clear React Doctor findings that have a local fix
+  
+  The jobs table splits its empty, error, and loading states out of the list component. The shell account menu is its own component, and the code editor keeps one empty link-range list so its extension memo is stable. A command-menu row resolves its data outside the row component. Dialog, alert dialog, tabs, tooltip, the fluid highlight, and the command menu render Motion through `m` inside `LazyMotion`. Dialog tests name the dialog with `DialogTitle`.
+
+- [#189](https://github.com/AshikNesin/groot/pull/189) [`93e2b8b`](https://github.com/AshikNesin/groot/commit/93e2b8bfee10a6a85f4eefc4d955108ed5020bb8) Thanks [@AshikNesin](https://github.com/AshikNesin)! - feat(shell): remove User ID field from Account settings
+  
+  Remove the User ID display field from `AccountSettings` (switching the grid from
+  3 columns to 2 so Name and Email fill the row) and drop the corresponding "User
+  ID" entry from the Account section's settings search index.
+
+- [#186](https://github.com/AshikNesin/groot/pull/186) [`609680b`](https://github.com/AshikNesin/groot/commit/609680b7c83a59ba6005a03814a8aee961592f51) Thanks [@AshikNesin](https://github.com/AshikNesin)! - fix(shell): save the folder ZIP from a blob
+  
+  After checking the response, the storage page still handed the folder ZIP
+  URL to the browser to download, and in some browsers that did nothing.
+  `downloadFolder()` now reads the archive from the one request it makes and
+  saves it through a blob URL, as `downloadFile()` does, with a "Downloaded"
+  toast; errors still reject. `storageApi.folderZip()` is new. Blob URLs are
+  revoked after a delay instead of at once. Removes `apiClient.getResponse()`,
+  added in the previous patch and now unused.
+
+- [#185](https://github.com/AshikNesin/groot/pull/185) [`ef0bba7`](https://github.com/AshikNesin/groot/commit/ef0bba79796684a570f919f6ee6dca5b0762685b) Thanks [@AshikNesin](https://github.com/AshikNesin)! - fix(shell): folder ZIP download reports server errors
+  
+  The storage page handed the folder ZIP URL straight to the browser through a
+  link, so an error response (404, a 429 from the storage rate limiter, a 500)
+  was saved as `download.json` with no message on the page. `downloadFolder()`
+  now requests the ZIP first: on an error it rejects with the `ApiError`, shown
+  as a "Download failed" toast, and saves nothing; on success it cancels that
+  read and hands the URL to the browser, which still streams the archive to
+  disk. `downloadFolder()` now returns a promise. `apiClient.getResponse()` is
+  new: a GET whose body the caller reads or cancels.
+- Updated dependencies [[`ba7d9f5`](https://github.com/AshikNesin/groot/commit/ba7d9f56eda61bc5509d0fcf0ff3bde0b9b4a95b), [`7c139b7`](https://github.com/AshikNesin/groot/commit/7c139b75e4e0e1185d98c9870a88686ca4b2a6d2), [`1dfb13a`](https://github.com/AshikNesin/groot/commit/1dfb13aa5f8d6d8af7e5178754e7b1969a652c65), [`63e6b2c`](https://github.com/AshikNesin/groot/commit/63e6b2ca5bf6b38abe3996e84e52cfa9817e48d3), [`73cbd66`](https://github.com/AshikNesin/groot/commit/73cbd6615058edb5877aa02a13cf0a902c8e5d39), [`e043e05`](https://github.com/AshikNesin/groot/commit/e043e051dc111145eec037d4277422c963a07680), [`4484f60`](https://github.com/AshikNesin/groot/commit/4484f60845e773665bdf9ee7a2c86b5ecdc5d005)]:
+  - @groot/core@2.5.0
+  - @groot/ui@2.0.1
+
+## 3.2.1
+
+### Patch Changes
+
+- [`79ccaca`](https://github.com/AshikNesin/groot/commit/79ccaca0fc84d56eae4bdfd01e4a617ad99ec7e9) Thanks [@claude](https://github.com/claude)! - feat(ui)!: move every UI primitive onto Base UI and drop Radix
+  
+  `@groot/ui` and the vendored Fluid components now run on `@base-ui/react`
+  (ADR 0005). Composition uses `render` instead of `asChild`; run
+  `pnpm exec tsx scripts/codemods/as-child-to-render.ts --tags=DialogTrigger,Button,…`
+  over app code after syncing. `TooltipProvider` takes `delay` instead of
+  `delayDuration`, and styles key off Base UI's `data-open`, `data-checked`,
+  `data-active` and `--anchor-width` instead of `data-state` and `--radix-*`.
+  `@groot/ui` adds `switch`, `collapsible`, `toggle-group`, `search-select`,
+  `item` and `context-menu`. Lint R10 keeps primitive imports inside
+  `packages/ui`. `FormField` types its child input instead of casting to `any`,
+  and hotkeys see the real target inside shadow DOM.
+
+- [`5f7e28f`](https://github.com/AshikNesin/groot/commit/5f7e28f8f0eb5f84d0013f9724a93ad1a420eca4) Thanks [@claude](https://github.com/claude)! - fix(shell): report a failed sign-out, and show unknown storage dates as "-"
+  
+  Signing out still ends the local session when the server call fails, but
+  `logout()` now rejects on a network error or 5xx (a 4xx still resolves), and
+  `useSignOut` shows a "Sign out failed" toast, since the server session may
+  still be active. `FileInfo.lastModified` is `string | null`: folders, and
+  files whose adapter gives no mtime, are `null` instead of the 1970 epoch, and
+  the storage page shows "-" for them. The storage page hides its folder trail
+  at the root. Login and Setup validate with `loginSchema` and
+  `createUserSchema` from `@groot/core/auth/auth.schema` instead of copies. The
+  migrations guide notes two SQLite table-rebuild traps, and
+  `check-design-tokens` resolves the repo root with `fileURLToPath`.
+- Updated dependencies [[`79ccaca`](https://github.com/AshikNesin/groot/commit/79ccaca0fc84d56eae4bdfd01e4a617ad99ec7e9), [`cdedcb9`](https://github.com/AshikNesin/groot/commit/cdedcb9e397c9001580936a1ba97701152b42d22), [`5f7e28f`](https://github.com/AshikNesin/groot/commit/5f7e28f8f0eb5f84d0013f9724a93ad1a420eca4)]:
+  - @groot/ui@2.0.0
+  - @groot/core@2.4.1
+
+## 3.2.0
+
+### Minor Changes
+
+- [#178](https://github.com/AshikNesin/groot/pull/178) [`cb37122`](https://github.com/AshikNesin/groot/commit/cb37122eed238dbd14f60ffb1cc4214f2bf8fa68) Thanks [@AshikNesin](https://github.com/AshikNesin)! - The jobs API (`/api/v1/jobs`) is admin-only. Its own comment called it an admin
+  API, but it only required a session, so any signed-in user could create jobs
+  with arbitrary payloads, overwrite schedules and purge the queue. Every route
+  now answers `403` to a session that is not an admin.
+  
+  Users gain an `isAdmin` column. It is read from the database row on every
+  request, never from the session token, so promoting or demoting an account
+  takes effect at once. `requireAdmin` (`@groot/core/session`) is the guard, and
+  `jobRoutes` applies it itself, so any app that mounts it is covered.
+  
+  - The first account (first-run setup) is an admin. On an existing install the
+    migration promotes the lowest-id account, so someone can still open the
+    dashboard after upgrading.
+  - `SessionUser` and `/auth/me` include `isAdmin`.
+  - A `NavDestination` can be `adminOnly`: `useShellConfig()` hides it from
+    non-admins in the sidebar, the account menu and ⌘K, and
+    `<ProtectedRoute adminOnly>` keeps them off the page. The Jobs page is marked
+    this way in the app.
+
+### Patch Changes
+
+- [#173](https://github.com/AshikNesin/groot/pull/173) [`941d0fd`](https://github.com/AshikNesin/groot/commit/941d0fdc04c78614fb9ecd430b36db80e56bf6dd) Thanks [@AshikNesin](https://github.com/AshikNesin)! - fix: make the remaining implicit state machines explicit, and index them all
+  
+  - shell: `/login` runs one sign-in at a time. While a password or passkey
+    sign-in runs, its button shows that it is busy and the other method is
+    disabled, so a double click no longer starts a second WebAuthn prompt (which
+    the browser refuses with an error toast).
+  - shell: `CodeMirrorEditor` loads as `loading`, then `ready` or `failed`. When
+    its chunks fail to load (a dropped connection, or a deploy under an open
+    tab) it renders a plain text field that still edits the value, where it
+    used to stay blank.
+  - jobs: the bulk "Rerun N" button counts and sends only the selected jobs the
+    job state machine allows to re-run (completed and failed); with none it is
+    disabled and says why. It used to send every selected job, and the server
+    refused the rest.
+  - jobs: the runner's tick is one tagged slot (`idle`, or `running` with a
+    `rerun` flag) instead of two fields that had to agree. Behaviour is
+    unchanged.
+  - web: the Node process moves from `serving` to `draining` on the first
+    SIGTERM/SIGINT. A second signal during the drain now exits at once, where it
+    used to start a second shutdown that cut the first one short.
+  - docs: `docs/reference/state-machines.md` lists every state machine with its
+    states, the file that moves it and the test that pins it.
+
+- [#178](https://github.com/AshikNesin/groot/pull/178) [`05e6aef`](https://github.com/AshikNesin/groot/commit/05e6aefa150ed6dba7beb5c4a77ad518089dd8d9) Thanks [@AshikNesin](https://github.com/AshikNesin)! - Smaller fixes, each with a test that failed before it.
+  
+  - **R2 `copy()` no longer reads the whole source object into memory.** It
+    called `arrayBuffer()` before writing, which a large object cannot fit in a
+    Workers isolate. It now hands `put` the source's stream, which R2 streams
+    from object to object.
+  - **Updating or deleting a todo answers `404` when the row is gone.** Each did
+    an existence check and then the write; a todo deleted in between produced a
+    `200` with no data. The write is the check now: an empty `RETURNING` is the
+    `404`.
+  - **A pending `confirm()` settles when `ConfirmProvider` unmounts.** Whoever
+    awaited it was left waiting for ever, so the code after the `await`, its
+    `finally` blocks included, never ran. It resolves `false`.
+  - **The settings page keeps its prefix on a redirect.** For a section with an
+    encoded slash (`/settings/a%2Fb`) the splat param decodes to two segments
+    while the pathname has one, and the redirect went to `/account` instead of
+    `/settings/account`. The pathname is now counted decoded. A pathname that is
+    not valid percent-encoding is counted as it is.
+
+- [#178](https://github.com/AshikNesin/groot/pull/178) [`cb37122`](https://github.com/AshikNesin/groot/commit/cb37122eed238dbd14f60ffb1cc4214f2bf8fa68) Thanks [@AshikNesin](https://github.com/AshikNesin)! - "View" on the Storage page no longer runs script from an uploaded file. It
+  opened the file through a same-origin `blob:` URL, which dropped the
+  `Content-Disposition: attachment` the download route sets for HTML, SVG, XML
+  and JavaScript, so an uploaded `.html` ran its script with the viewer's
+  session. Such files now open as plain text. The rule for which types are
+  active is `isActiveContentType` in `@groot/core/storage/storage.schema`, shared
+  by the route and the client.
+- Updated dependencies [[`cb37122`](https://github.com/AshikNesin/groot/commit/cb37122eed238dbd14f60ffb1cc4214f2bf8fa68), [`8fe9496`](https://github.com/AshikNesin/groot/commit/8fe949668a6a34e1710b9378683ecc03cf1ca843), [`cb37122`](https://github.com/AshikNesin/groot/commit/cb37122eed238dbd14f60ffb1cc4214f2bf8fa68), [`cb37122`](https://github.com/AshikNesin/groot/commit/cb37122eed238dbd14f60ffb1cc4214f2bf8fa68), [`66f6efb`](https://github.com/AshikNesin/groot/commit/66f6efb5c9af1c643025dc566ff5fc8e67037713), [`651e710`](https://github.com/AshikNesin/groot/commit/651e71005e9a9b2abc510b0a95b37611015b692d), [`23f14f6`](https://github.com/AshikNesin/groot/commit/23f14f6b843093bd06521bde13cbf592aee4127b), [`05e6aef`](https://github.com/AshikNesin/groot/commit/05e6aefa150ed6dba7beb5c4a77ad518089dd8d9), [`cb37122`](https://github.com/AshikNesin/groot/commit/cb37122eed238dbd14f60ffb1cc4214f2bf8fa68)]:
+  - @groot/core@2.4.0
+  - @groot/ui@1.3.1
+
+## 3.1.0
+
+### Minor Changes
+
+- [#171](https://github.com/AshikNesin/groot/pull/171) [`3717cbe`](https://github.com/AshikNesin/groot/commit/3717cbe2237c3fe2c980496561dd31dbf42a5668) Thanks [@emeeran](https://github.com/emeeran)! - fix: tighten the implicit state machines in auth, passkeys, jobs and todos
+  
+  - core: deleting a passkey is one compare-and-set statement, so two
+    concurrent deletes can no longer remove a user's last passkey. Passkey
+    challenges record what they were issued for: a sign-in challenge no longer
+    verifies a registration, and a registration challenge verifies only for the
+    user it was issued to.
+  - jobs: every move back to `created` clears `startedAt` and `completedAt`, so a
+    resumed job no longer shows a start time. Every job delete goes through
+    `deleteJobsWhere`, which drops the job's logs with it. `stop()` drops a
+    re-run the in-flight tick asked for.
+  - shell: `selectAuthStatus(state)` reads the session as one value (`unknown`,
+    `signedOut`, `signedIn`). A failed sign-in no longer signs a signed-in user
+    out locally, a `checkAuth()` answer that arrives after a sign-in is dropped,
+    and `/login` waits for the setup check instead of flashing its form.
+  - web: todos gain `completedAt` (migration `0002_todo_completed_at` backfills
+    it from `updatedAt`), and `todo-cleanup` ages done todos by it, so editing a
+    done todo no longer restarts its cleanup clock.
+    A `PUT /todos/:id` that leaves out `completed` no longer reopens a done
+    todo: `updateTodoSchema` stopped inheriting `completed`'s default.
+
+### Patch Changes
+
+- Updated dependencies [[`3717cbe`](https://github.com/AshikNesin/groot/commit/3717cbe2237c3fe2c980496561dd31dbf42a5668), [`5602ce2`](https://github.com/AshikNesin/groot/commit/5602ce274942bf678317547e339d15ac24cf58a9)]:
+  - @groot/core@2.3.0
+
 ## 3.0.0
 
 ### Major Changes

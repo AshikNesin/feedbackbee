@@ -1,5 +1,263 @@
 # @groot/core
 
+## 2.5.0
+
+### Minor Changes
+
+- [#188](https://github.com/AshikNesin/groot/pull/188) [`1dfb13a`](https://github.com/AshikNesin/groot/commit/1dfb13aa5f8d6d8af7e5178754e7b1969a652c65) Thanks [@AshikNesin](https://github.com/AshikNesin)! - chore(deps): upgrade Hono 4.13 to 5.0
+  
+  `hono` moves from `^4.13.17` to `^5.0.0` in the root, `@groot/web`,
+  `@groot/core` and `@groot/jobs`. `@hono/node-server` stays at 2.1.6; its peer
+  range already accepts Hono 5.
+  
+  Hono 5 hit one call site. `c.req.json()` now returns `Promise<unknown>`, so the
+  OAuth form reader in `@groot/core/mcp/mcp.routes` (`readForm`) reads the parsed
+  body as `unknown` and skips bodies that are not objects. String fields come
+  through as before. No other breaking change from the v5 migration guide
+  applies: the repo is ESM with `moduleResolution: "bundler"`, uses no runtime
+  adapters, signed cookies or Hono JSX, and its `*` routes behave the same.
+  
+  Child projects: Hono 5 needs Node 22.12 or later (groot already requires
+  Node 24). A child whose own code passes `c.req.json()` or `c.req.query()`
+  around may see new type errors where the value is now `unknown` or may be
+  `undefined`.
+
+- [#181](https://github.com/AshikNesin/groot/pull/181) [`63e6b2c`](https://github.com/AshikNesin/groot/commit/63e6b2ca5bf6b38abe3996e84e52cfa9817e48d3) Thanks [@AshikNesin](https://github.com/AshikNesin)! - feat(core, shell): a remote MCP server out of the box, with OAuth 2.1 and API keys
+  
+  Every app now serves the Model Context Protocol at `/mcp` over Streamable HTTP
+  (the 2026-07-28 revision: no sessions, `server/discover`), with 2025-era
+  clients served statelessly unless `config.mcp.legacyClients` is off. There is
+  no HTTP+SSE transport. `createMcpRoutes({ server })` in
+  `@groot/core/mcp/mcp.routes` mounts it; the app registers tools in
+  `apps/web/src/server/mcp/server.ts` (todo tools and `whoami` ship as examples).
+  
+  Clients sign in through a built-in OAuth 2.1 authorization server (PKCE S256,
+  Client ID Metadata Documents, dynamic client registration, RFC 8707
+  resources, RFC 9207 `iss`, rotating refresh tokens, revocation, RFC 9728 and
+  RFC 8414 discovery) with a consent page at `/connect`, or with an API key
+  (`Authorization: Bearer groot_sk_…`). Settings gains an MCP section: the
+  endpoint URL, API keys, and connected apps. New tables `api_keys`,
+  `oauth_clients` and `oauth_grants` come with migration `0008`. Workers route
+  `/mcp`, `/oauth/*` and `/.well-known/*` to the Worker (`run_worker_first`).
+
+- [#183](https://github.com/AshikNesin/groot/pull/183) [`e043e05`](https://github.com/AshikNesin/groot/commit/e043e051dc111145eec037d4277422c963a07680) Thanks [@AshikNesin](https://github.com/AshikNesin)! - feat(core, shell): download a storage folder as a streamed ZIP
+  
+  `GET /api/v1/storage/folders/download?folderPath=docs/` returns the folder
+  (sub-folders and empty folders included) as a ZIP, or the whole bucket when
+  `folderPath` is omitted. The archive is streamed: each file is opened when the
+  archive reaches it and copied through chunk by chunk, so memory holds one
+  chunk, not the folder, on Node and Workers alike. Entries are stored, not
+  deflated (no CPU cost), so `Content-Length` is exact and browsers show
+  progress. Classic ZIP limits apply: 65,535 entries and 4 GiB (`413` past them).
+  
+  `StorageAdapter` gains an optional `stream(key)`, implemented by all three
+  adapters; `openStream(adapter, key)` falls back to `get` for an adapter
+  without it, so custom adapters keep working unchanged. Folder rows in the
+  storage page gain a "Download" action that lets the browser stream the ZIP
+  straight to disk. `buildUrl` is now exported from `@groot/shell/lib/api`.
+
+### Patch Changes
+
+- [#190](https://github.com/AshikNesin/groot/pull/190) [`ba7d9f5`](https://github.com/AshikNesin/groot/commit/ba7d9f56eda61bc5509d0fcf0ff3bde0b9b4a95b) Thanks [@AshikNesin](https://github.com/AshikNesin)! - refactor(date): use dayjs for date/time arithmetic and part extraction
+  
+  Replace manual `Date` arithmetic (`new Date(Date.now() ± ...)`, `new Date(now.getTime() ± ...)`) and UTC date-part extraction in `@groot/core` (KV TTLs, MCP OAuth/API key expiries, ZIP MS-DOS timestamps) and `@groot/jobs` (retry delays, active job timeouts, housekeeping cutoffs) with `dayjs`, and declare `dayjs` in `@groot/jobs` dependencies.
+
+- [#191](https://github.com/AshikNesin/groot/pull/191) [`7c139b7`](https://github.com/AshikNesin/groot/commit/7c139b75e4e0e1185d98c9870a88686ca4b2a6d2) Thanks [@AshikNesin](https://github.com/AshikNesin)! - fix(storage): add `.js` extension to `dayjs/plugin/utc` ESM import
+  
+  Use `"dayjs/plugin/utc.js"` in `packages/core/src/storage/zip.ts` so Node ESM resolves the plugin from the bundled production server without `ERR_MODULE_NOT_FOUND`.
+
+## 2.4.1
+
+### Patch Changes
+
+- [`cdedcb9`](https://github.com/AshikNesin/groot/commit/cdedcb9e397c9001580936a1ba97701152b42d22) Thanks [@claude](https://github.com/claude)! - fix(core, jobs): quieter error logs, a worded passkey race, capped job logs
+  
+  The error handler logs 4xx errors without a stack, and the session guard's
+  401 at debug (`isSessionInvalid()` in `@groot/core/session`). Registering a
+  passkey is one insert on the credential's unique index, so a second or racing
+  registration of the same credential gets "This passkey is already registered".
+  `GET /jobs/:jobId/logs` returns at most 500 lines and takes `?limit=` up to
+  that. A route's `routeBodyLimit` `onError` wording holds when an overlapping
+  route without a limit makes the app's default keep a ceiling.
+
+- [`5f7e28f`](https://github.com/AshikNesin/groot/commit/5f7e28f8f0eb5f84d0013f9724a93ad1a420eca4) Thanks [@claude](https://github.com/claude)! - fix(shell): report a failed sign-out, and show unknown storage dates as "-"
+  
+  Signing out still ends the local session when the server call fails, but
+  `logout()` now rejects on a network error or 5xx (a 4xx still resolves), and
+  `useSignOut` shows a "Sign out failed" toast, since the server session may
+  still be active. `FileInfo.lastModified` is `string | null`: folders, and
+  files whose adapter gives no mtime, are `null` instead of the 1970 epoch, and
+  the storage page shows "-" for them. The storage page hides its folder trail
+  at the root. Login and Setup validate with `loginSchema` and
+  `createUserSchema` from `@groot/core/auth/auth.schema` instead of copies. The
+  migrations guide notes two SQLite table-rebuild traps, and
+  `check-design-tokens` resolves the repo root with `fileURLToPath`.
+
+## 2.4.0
+
+### Minor Changes
+
+- [#178](https://github.com/AshikNesin/groot/pull/178) [`cb37122`](https://github.com/AshikNesin/groot/commit/cb37122eed238dbd14f60ffb1cc4214f2bf8fa68) Thanks [@AshikNesin](https://github.com/AshikNesin)! - The jobs API (`/api/v1/jobs`) is admin-only. Its own comment called it an admin
+  API, but it only required a session, so any signed-in user could create jobs
+  with arbitrary payloads, overwrite schedules and purge the queue. Every route
+  now answers `403` to a session that is not an admin.
+  
+  Users gain an `isAdmin` column. It is read from the database row on every
+  request, never from the session token, so promoting or demoting an account
+  takes effect at once. `requireAdmin` (`@groot/core/session`) is the guard, and
+  `jobRoutes` applies it itself, so any app that mounts it is covered.
+  
+  - The first account (first-run setup) is an admin. On an existing install the
+    migration promotes the lowest-id account, so someone can still open the
+    dashboard after upgrading.
+  - `SessionUser` and `/auth/me` include `isAdmin`.
+  - A `NavDestination` can be `adminOnly`: `useShellConfig()` hides it from
+    non-admins in the sidebar, the account menu and ⌘K, and
+    `<ProtectedRoute adminOnly>` keeps them off the page. The Jobs page is marked
+    this way in the app.
+
+- [#178](https://github.com/AshikNesin/groot/pull/178) [`cb37122`](https://github.com/AshikNesin/groot/commit/cb37122eed238dbd14f60ffb1cc4214f2bf8fa68) Thanks [@AshikNesin](https://github.com/AshikNesin)! - Defaults that failed open now fail closed.
+  
+  - **`ADMIN_AUTH_KEY` must be at least 32 characters in production**, the same
+    floor as `JWT_SECRET_KEY`. It is the only guard on user management and could
+    be a single character. The admin routes are rate limited too
+    (`config.rateLimits.admin`, 10 per 15 minutes; `ADMIN_RATE_LIMITER` on
+    Workers), with their own budget so it cannot lock a person out of login.
+  - **An empty `CORS_ALLOWED_ORIGINS` allows only the app's own `ORIGIN`**, where
+    it used to reflect whichever origin asked. A separate frontend on another
+    origin must now list it, as the docs already described.
+  - **A crash no longer sends its message and stack to the client unless
+    `NODE_ENV` is explicitly `development`.** It defaulted to development when
+    unset, so a deployment that forgot the variable leaked stack traces.
+  - A client-supplied `X-Request-Id` is used only if it is a short token of
+    letters, digits, `-` and `_`; anything else (ANSI escapes, spaces, very long
+    strings) is replaced by a fresh id. It goes into logs and back as a response
+    header.
+
+- [#178](https://github.com/AshikNesin/groot/pull/178) [`66f6efb`](https://github.com/AshikNesin/groot/commit/66f6efb5c9af1c643025dc566ff5fc8e67037713) Thanks [@AshikNesin](https://github.com/AshikNesin)! - Logout ends every session of the account, not only the cookie in the browser
+  that asked. Users gain a `tokenVersion`, a session token carries the value it
+  was minted with, and `requireSession` refuses a token from an older one. So a
+  stolen bearer token stops working when its owner logs out, where before it
+  stayed valid for up to 30 days and nothing could revoke it.
+  
+  A token minted before this change carries no version and counts as
+  generation 0, as existing rows do, so upgrading signs nobody out. Existing
+  tokens keep working until their account logs out.
+  
+  `endSession()` is now async; the logout route awaits it. Every sign-in mints
+  its token for the account's current generation, the deprecated service-level
+  ones included, so none hands out a token that logout has superseded.
+
+### Patch Changes
+
+- [#178](https://github.com/AshikNesin/groot/pull/178) [`8fe9496`](https://github.com/AshikNesin/groot/commit/8fe949668a6a34e1710b9378683ecc03cf1ca843) Thanks [@AshikNesin](https://github.com/AshikNesin)! - The app's default body limit no longer disappears for a whole request just
+  because one matched route declares its own. Hono runs every handler that
+  matches a path, so a route _without_ a limit that shared a path with a
+  `routeBodyLimit` route, and was registered first, answered with no limit at
+  all. The default now stays for such a request, as a ceiling at the largest
+  limit a matched route declared. A route whose own limit runs first is still
+  handed to it, so its `onError` wording is unchanged.
+
+- [#178](https://github.com/AshikNesin/groot/pull/178) [`cb37122`](https://github.com/AshikNesin/groot/commit/cb37122eed238dbd14f60ffb1cc4214f2bf8fa68) Thanks [@AshikNesin](https://github.com/AshikNesin)! - Fixes for races between a check and the write that follows it.
+  
+  - **A `singletonKey` now allows one pending job, however many enqueues race.**
+    The rule was only a lookup before the insert, and concurrent `addJob` calls
+    interleaved around it: 50 at once produced 50 jobs. A unique index
+    (`jobs_singleton_idx`, on name and key where the job is `created` or
+    `active`) enforces it in the database. The migration first cancels duplicates
+    a database may already hold, keeping a running job over a waiting one, else
+    the earliest.
+  - **`kv.get()` no longer deletes a value written while it was expiring the old
+    one.** The lazy delete of an expired row now matches the expiry it read.
+  - **Renaming a passkey is one statement scoped to its owner.** The ownership
+    check and the update were separate, and a passkey deleted in between turned
+    the rename into a `500`; it answers `404` now.
+
+- [#178](https://github.com/AshikNesin/groot/pull/178) [`651e710`](https://github.com/AshikNesin/groot/commit/651e71005e9a9b2abc510b0a95b37611015b692d) Thanks [@AshikNesin](https://github.com/AshikNesin)! - `POST /passkey/login/options` no longer reveals which emails belong to
+  accounts that use passkeys. Sent an `email`, it narrowed `allowCredentials` to
+  that user's passkeys, and left the list empty for any other address: an
+  unauthenticated caller could probe emails with it, and received the account's
+  credential IDs. Every request now gets an empty `allowCredentials`, so the
+  browser offers the discoverable passkeys it holds for the site. The route still
+  accepts `email` and ignores it, so a client that sends it keeps working.
+  
+  `generatePasskeyAuthenticationOptions()` takes no argument as a result.
+
+- [#178](https://github.com/AshikNesin/groot/pull/178) [`23f14f6`](https://github.com/AshikNesin/groot/commit/23f14f6b843093bd06521bde13cbf592aee4127b) Thanks [@AshikNesin](https://github.com/AshikNesin)! - The PBKDF2 iteration count for password hashes is
+  `config.auth.passwordIterations` (default `100_000`), where it was a constant.
+  Cloudflare Workers caps PBKDF2 at 100,000, so that stays the default. A
+  deployment on Node only can raise it in its config; `apps/web/src/server/config.ts`
+  explains when that is safe.
+  
+  A hash stores the count it was made with, so one from another count still
+  verifies, and the next login re-hashes it. No migration is needed. The dummy
+  hash an unknown email is checked against is now built from the configured
+  count too. Had it kept the old one, an unknown email would have answered many
+  times faster than a known one once the count was raised, revealing which
+  emails have accounts.
+
+- [#178](https://github.com/AshikNesin/groot/pull/178) [`05e6aef`](https://github.com/AshikNesin/groot/commit/05e6aefa150ed6dba7beb5c4a77ad518089dd8d9) Thanks [@AshikNesin](https://github.com/AshikNesin)! - Smaller fixes, each with a test that failed before it.
+  
+  - **R2 `copy()` no longer reads the whole source object into memory.** It
+    called `arrayBuffer()` before writing, which a large object cannot fit in a
+    Workers isolate. It now hands `put` the source's stream, which R2 streams
+    from object to object.
+  - **Updating or deleting a todo answers `404` when the row is gone.** Each did
+    an existence check and then the write; a todo deleted in between produced a
+    `200` with no data. The write is the check now: an empty `RETURNING` is the
+    `404`.
+  - **A pending `confirm()` settles when `ConfirmProvider` unmounts.** Whoever
+    awaited it was left waiting for ever, so the code after the `await`, its
+    `finally` blocks included, never ran. It resolves `false`.
+  - **The settings page keeps its prefix on a redirect.** For a section with an
+    encoded slash (`/settings/a%2Fb`) the splat param decodes to two segments
+    while the pathname has one, and the redirect went to `/account` instead of
+    `/settings/account`. The pathname is now counted decoded. A pathname that is
+    not valid percent-encoding is counted as it is.
+
+- [#178](https://github.com/AshikNesin/groot/pull/178) [`cb37122`](https://github.com/AshikNesin/groot/commit/cb37122eed238dbd14f60ffb1cc4214f2bf8fa68) Thanks [@AshikNesin](https://github.com/AshikNesin)! - "View" on the Storage page no longer runs script from an uploaded file. It
+  opened the file through a same-origin `blob:` URL, which dropped the
+  `Content-Disposition: attachment` the download route sets for HTML, SVG, XML
+  and JavaScript, so an uploaded `.html` ran its script with the viewer's
+  session. Such files now open as plain text. The rule for which types are
+  active is `isActiveContentType` in `@groot/core/storage/storage.schema`, shared
+  by the route and the client.
+
+## 2.3.0
+
+### Minor Changes
+
+- [#167](https://github.com/AshikNesin/groot/pull/167) [`5602ce2`](https://github.com/AshikNesin/groot/commit/5602ce274942bf678317547e339d15ac24cf58a9) Thanks [@AshikNesin](https://github.com/AshikNesin)! - feat(core): `routeBodyLimit(bytes, { onError })` words its own refusal
+  
+  A route that owns its body limit can now answer an oversized body itself, in
+  place of Hono's bare 413: throw `Boom.entityTooLarge("Files can be up to 25
+  MB.")` from `onError` and the app's error handler words it like any other
+  refusal. Routes that needed a worded 413 no longer have to fall back to the
+  deprecated `uploadPaths` option with their own `bodyLimit`.
+
+### Patch Changes
+
+- [#171](https://github.com/AshikNesin/groot/pull/171) [`3717cbe`](https://github.com/AshikNesin/groot/commit/3717cbe2237c3fe2c980496561dd31dbf42a5668) Thanks [@emeeran](https://github.com/emeeran)! - fix: tighten the implicit state machines in auth, passkeys, jobs and todos
+  
+  - core: deleting a passkey is one compare-and-set statement, so two
+    concurrent deletes can no longer remove a user's last passkey. Passkey
+    challenges record what they were issued for: a sign-in challenge no longer
+    verifies a registration, and a registration challenge verifies only for the
+    user it was issued to.
+  - jobs: every move back to `created` clears `startedAt` and `completedAt`, so a
+    resumed job no longer shows a start time. Every job delete goes through
+    `deleteJobsWhere`, which drops the job's logs with it. `stop()` drops a
+    re-run the in-flight tick asked for.
+  - shell: `selectAuthStatus(state)` reads the session as one value (`unknown`,
+    `signedOut`, `signedIn`). A failed sign-in no longer signs a signed-in user
+    out locally, a `checkAuth()` answer that arrives after a sign-in is dropped,
+    and `/login` waits for the setup check instead of flashing its form.
+  - web: todos gain `completedAt` (migration `0002_todo_completed_at` backfills
+    it from `updatedAt`), and `todo-cleanup` ages done todos by it, so editing a
+    done todo no longer restarts its cleanup clock.
+    A `PUT /todos/:id` that leaves out `completed` no longer reopens a done
+    todo: `updateTodoSchema` stopped inheriting `completed`'s default.
+
 ## 2.2.0
 
 ### Minor Changes

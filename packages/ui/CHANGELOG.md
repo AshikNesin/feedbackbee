@@ -1,5 +1,61 @@
 # @groot/ui
 
+## 2.0.1
+
+### Patch Changes
+
+- [#187](https://github.com/AshikNesin/groot/pull/187) [`73cbd66`](https://github.com/AshikNesin/groot/commit/73cbd6615058edb5877aa02a13cf0a902c8e5d39) Thanks [@AshikNesin](https://github.com/AshikNesin)! - fix: clear React Doctor findings that have a local fix
+  
+  The jobs table splits its empty, error, and loading states out of the list component. The shell account menu is its own component, and the code editor keeps one empty link-range list so its extension memo is stable. A command-menu row resolves its data outside the row component. Dialog, alert dialog, tabs, tooltip, the fluid highlight, and the command menu render Motion through `m` inside `LazyMotion`. Dialog tests name the dialog with `DialogTitle`.
+
+- [#184](https://github.com/AshikNesin/groot/pull/184) [`4484f60`](https://github.com/AshikNesin/groot/commit/4484f60845e773665bdf9ee7a2c86b5ecdc5d005) Thanks [@AshikNesin](https://github.com/AshikNesin)! - fix(ui): React Doctor findings in Switch and SearchSelect
+  
+  `Switch` stretches its thumb on hover and press with `scaleX`/`scaleY` from its
+  top-left corner instead of animating `width` and `height`, so the browser does
+  not re-lay it out every frame, and renders it with `m` inside `LazyMotion`.
+  `SearchSelect` moves its grouping, its create row, and its option and action
+  rows into a hook and small components. Props and markup are unchanged.
+
+## 2.0.0
+
+### Major Changes
+
+- [`79ccaca`](https://github.com/AshikNesin/groot/commit/79ccaca0fc84d56eae4bdfd01e4a617ad99ec7e9) Thanks [@claude](https://github.com/claude)! - feat(ui)!: move every UI primitive onto Base UI and drop Radix
+  
+  `@groot/ui` and the vendored Fluid components now run on `@base-ui/react`
+  (ADR 0005). Composition uses `render` instead of `asChild`; run
+  `pnpm exec tsx scripts/codemods/as-child-to-render.ts --tags=DialogTrigger,Button,…`
+  over app code after syncing. `TooltipProvider` takes `delay` instead of
+  `delayDuration`, and styles key off Base UI's `data-open`, `data-checked`,
+  `data-active` and `--anchor-width` instead of `data-state` and `--radix-*`.
+  `@groot/ui` adds `switch`, `collapsible`, `toggle-group`, `search-select`,
+  `item` and `context-menu`. Lint R10 keeps primitive imports inside
+  `packages/ui`. `FormField` types its child input instead of casting to `any`,
+  and hotkeys see the real target inside shadow DOM.
+
+## 1.3.1
+
+### Patch Changes
+
+- [#178](https://github.com/AshikNesin/groot/pull/178) [`05e6aef`](https://github.com/AshikNesin/groot/commit/05e6aefa150ed6dba7beb5c4a77ad518089dd8d9) Thanks [@AshikNesin](https://github.com/AshikNesin)! - Smaller fixes, each with a test that failed before it.
+  
+  - **R2 `copy()` no longer reads the whole source object into memory.** It
+    called `arrayBuffer()` before writing, which a large object cannot fit in a
+    Workers isolate. It now hands `put` the source's stream, which R2 streams
+    from object to object.
+  - **Updating or deleting a todo answers `404` when the row is gone.** Each did
+    an existence check and then the write; a todo deleted in between produced a
+    `200` with no data. The write is the check now: an empty `RETURNING` is the
+    `404`.
+  - **A pending `confirm()` settles when `ConfirmProvider` unmounts.** Whoever
+    awaited it was left waiting for ever, so the code after the `await`, its
+    `finally` blocks included, never ran. It resolves `false`.
+  - **The settings page keeps its prefix on a redirect.** For a section with an
+    encoded slash (`/settings/a%2Fb`) the splat param decodes to two segments
+    while the pathname has one, and the redirect went to `/account` instead of
+    `/settings/account`. The pathname is now counted decoded. A pathname that is
+    not valid percent-encoding is counted as it is.
+
 ## 1.3.0
 
 ### Minor Changes

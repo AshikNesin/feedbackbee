@@ -139,6 +139,22 @@ const BOUNDARY_RULES: BoundaryRule[] = [
     },
   },
   {
+    id: "R10",
+    kind: "import",
+    scope: "**",
+    except: ["packages/ui/**"],
+    enabled: true,
+    restrict: {
+      patterns: [
+        {
+          regex: "^(radix-ui|@radix-ui/.*|@base-ui/react|@base-ui/react/.*|cmdk)$",
+          message:
+            "R10: UI primitives are imported only inside packages/ui (ADR 0005). Use the @groot/ui component, or add one there first.",
+        },
+      ],
+    },
+  },
+  {
     id: "R5b",
     kind: "plugin",
     scope: "**/*.tsx",
@@ -212,6 +228,22 @@ const BOUNDARY_RULES: BoundaryRule[] = [
       "packages/shell/src/lib/api.ts",
       "scripts/lint/repo-plugin.mjs",
       "tests/**",
+    ],
+    enabled: true,
+  },
+  {
+    id: "R11",
+    kind: "plugin",
+    scope: "**",
+    rule: "repo/no-manual-date-ops",
+    except: [
+      "scripts/**",
+      "tests/**",
+      ".agents/**",
+      ".claude/**",
+      ".groot/**",
+      "**/*.config.ts",
+      "**/*.config.*.ts",
     ],
     enabled: true,
   },

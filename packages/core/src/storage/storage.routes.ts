@@ -9,6 +9,8 @@ import {
   deleteFilesSchema,
   deleteFolderSchema,
   downloadFileSchema,
+  downloadFolderSchema,
+  isActiveContentType,
   listFilesSchema,
   renameFileSchema,
   uploadFilesSchema,
@@ -59,8 +61,7 @@ function withTextCharset(contentType: string): string {
 router.get("/files/download", async (c) => {
   const query = parseQuery(c, downloadFileSchema);
   const file = await storageService.downloadFile({ filePath: query.filePath });
-  // Uploaded HTML/SVG/XML/JS would run script on the app's origin if rendered inline.
-  const active = /html|svg|xml|javascript/i.test(file.contentType);
+  const active = isActiveContentType(file.contentType);
   return c.body(file.bytes, 200, {
     "Content-Type": withTextCharset(file.contentType),
     "Content-Disposition": `${active ? "attachment" : "inline"}; ${sanitizeFileName(file.fileName)}`,
@@ -82,6 +83,23 @@ router.put("/files/rename", async (c) => {
 router.post("/folders", async (c) => {
   const body = await parseBody(c, createFolderSchema);
   return ok(c, await storageService.createFolder({ folderPath: body.folderPath }));
+});
+
+/**
+ * The folder as a ZIP, streamed: files are read one chunk at a time as the
+ * client takes them. `Content-Length` is exact, so the browser shows progress.
+ */
+router.get("/folders/download", async (c) => {
+  const query = parseQuery(c, downloadFolderSchema);
+  const zip = await storageService.downloadFolder({ folderPath: query.folderPath });
+  return c.body(zip.stream, 200, {
+    "Content-Type": "application/zip",
+    "Content-Length": String(zip.size),
+    "Content-Disposition": `attachment; ${sanitizeFileName(zip.fileName)}`,
+    "X-Content-Type-Options": "nosniff",
+    // Sizes are fixed up front: a transform (gzip) on the way would break them.
+    "Cache-Control": "no-store, no-transform",
+  });
 });
 
 router.delete("/folders/:folderPath{.+}", async (c) => {
