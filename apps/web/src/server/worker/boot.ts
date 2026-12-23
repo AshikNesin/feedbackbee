@@ -34,13 +34,19 @@ export function bootWorker(bindings: WorkerBindings, origin: string): Promise<We
   return ready;
 }
 
+/** Core refuses to boot in production with a shorter ADMIN_AUTH_KEY. */
+const MIN_ADMIN_KEY_LENGTH = 32;
+
 /**
  * The env groot validates. With `NODE_ENV=production`, core refuses to boot
- * without JWT_SECRET_KEY, ADMIN_AUTH_KEY, ORIGIN and RP_ID. FeedbackBee deploys
+ * without JWT_SECRET_KEY, ADMIN_AUTH_KEY and ORIGIN. FeedbackBee deploys
  * with a separate GitHub encryption secret (FEEDBACKBEE_ENCRYPTION_KEY). Unset core
  * secrets are generated once and kept in core's `kv` table (stable
- * across isolates and deploys), ORIGIN/RP_ID from the request that woke the
- * isolate. Explicit vars and secrets always win.
+ * across isolates and deploys), ORIGIN from the request that woke the
+ * isolate. Explicit vars and secrets win, except an ADMIN_AUTH_KEY core would
+ * refuse: it guards only the user-management endpoints, which the dashboard
+ * never calls, so the generated key replaces it instead of taking the
+ * deployment (and every embedded widget) down.
  */
 async function envSource(bindings: WorkerBindings, origin: string) {
   const source: Record<string, string | undefined> = {};
@@ -50,9 +56,10 @@ async function envSource(bindings: WorkerBindings, origin: string) {
   if (source.NODE_ENV !== "production") return source;
   const db = openD1(bindings.DB);
   source.JWT_SECRET_KEY ||= await instanceSecret(db, "feedbackbee:jwt_secret_key");
-  source.ADMIN_AUTH_KEY ||= await instanceSecret(db, "feedbackbee:admin_auth_key");
+  if ((source.ADMIN_AUTH_KEY?.length ?? 0) < MIN_ADMIN_KEY_LENGTH) {
+    source.ADMIN_AUTH_KEY = await instanceSecret(db, "feedbackbee:admin_auth_key");
+  }
   source.ORIGIN ||= origin;
-  source.RP_ID ||= new URL(source.ORIGIN).hostname;
   return source;
 }
 

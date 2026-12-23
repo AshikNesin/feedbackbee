@@ -275,11 +275,9 @@ export function SetupDialog({ project }: { project: ProjectDTO }) {
   const origin = window.location.origin;
   return (
     <Dialog>
-      <DialogTrigger asChild>
-        <Button variant="outline">
-          <Code className="size-4" />
-          Setup
-        </Button>
+      <DialogTrigger render={<Button variant="outline" />}>
+        <Code className="size-4" />
+        Setup
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>

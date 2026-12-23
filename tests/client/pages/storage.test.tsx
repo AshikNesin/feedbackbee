@@ -14,8 +14,12 @@ import { FIXED_NOW } from "../../test-clock";
 
 /** The fake server's objects: key → bytes. Folders are key prefixes, as on an object store. */
 let objects: Map<string, string>;
+/** The content type the fake server stores per key (default `text/plain`). */
+let contentTypes: Map<string, string>;
 /** Every request the page sent, as "METHOD path". */
 let requests: string[];
+/** Keys whose modification time the fake store does not know (an adapter may omit it). */
+let undated: Set<string>;
 
 function listing(folder: string): FileInfo[] {
   const folders = new Set<string>();
@@ -30,7 +34,7 @@ function listing(folder: string): FileInfo[] {
         key,
         name: rest,
         size: body.length,
-        lastModified: new Date(FIXED_NOW).toISOString(),
+        lastModified: undated.has(key) ? null : new Date(FIXED_NOW).toISOString(),
         isDirectory: false,
       });
     }
@@ -39,7 +43,7 @@ function listing(folder: string): FileInfo[] {
     key: `${folder}${name}/`,
     name,
     size: 0,
-    lastModified: new Date(0).toISOString(),
+    lastModified: null,
     isDirectory: true,
   }));
   return [...dirs, ...files.sort((a, b) => a.name.localeCompare(b.name))];
@@ -57,6 +61,7 @@ async function fakeFetch(input: RequestInfo | URL, init: RequestInit = {}): Prom
   const path = url.pathname.replace(/^\/api\/v1/, "");
   requests.push(`${method} ${path}`);
   if (method === "GET" && path === "/storage/files") {
+    if (listError) return listError;
     return json(listing(url.searchParams.get("folder") ?? ""));
   }
   if (method === "DELETE" && path === "/storage/files") {
@@ -64,8 +69,42 @@ async function fakeFetch(input: RequestInfo | URL, init: RequestInit = {}): Prom
     for (const key of filePaths) objects.delete(key);
     return new Response(null, { status: 204 });
   }
+  if (method === "GET" && path === "/storage/files/download") {
+    const key = url.searchParams.get("filePath") ?? "";
+    const body = objects.get(key);
+    if (body === undefined) return new Response("not found", { status: 404 });
+    const contentType = contentTypes.get(key) ?? "text/plain";
+    // As the real route does: active content is an attachment, never inline.
+    const active = /html|svg|xml|javascript/i.test(contentType);
+    return new Response(body, {
+      status: 200,
+      headers: {
+        "content-type": contentType,
+        "content-disposition": `${active ? "attachment" : "inline"}; filename=x`,
+      },
+    });
+  }
+  if (method === "GET" && path === "/storage/folders/download") {
+    const folder = url.searchParams.get("folderPath") ?? "";
+    if (folderError) return folderError;
+    if (![...objects.keys()].some((key) => key.startsWith(folder))) {
+      return errorResponse(404, "NOT_FOUND", `Folder not found: ${folder}`);
+    }
+    return new Response("PK", { status: 200, headers: { "content-type": "application/zip" } });
+  }
   return new Response("not found", { status: 404 });
 }
+
+/** The error envelope the API sends. */
+const errorResponse = (status: number, code: string, message: string) =>
+  new Response(JSON.stringify({ success: false, error: { code, message } }), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+
+/** When set, the folder ZIP route answers with this instead. */
+let folderError: Response | null = null;
+let listError: Response | null = null;
 
 function renderStorage(search = "") {
   const client = createShellQueryClient({ queries: { retry: false } });
@@ -108,7 +147,27 @@ async function select(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(within(rowOf(name)).getByRole("checkbox", { name: `Select ${name}` }));
 }
 
+/**
+ * Stand in for the browser's blob URLs (jsdom has none): each blob the page
+ * turns into a URL is kept, so a test can read the MIME type the browser
+ * would give that document.
+ */
+function captureBlobs(): Blob[] {
+  const blobs: Blob[] = [];
+  Object.defineProperty(URL, "createObjectURL", {
+    configurable: true,
+    value: (blob: Blob) => {
+      blobs.push(blob);
+      return `blob:http://localhost/${blobs.length}`;
+    },
+  });
+  Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: () => {} });
+  return blobs;
+}
+
 beforeEach(() => {
+  folderError = null;
+  listError = null;
   objects = new Map([
     ["a/one.txt", "1"],
     ["a/two.txt", "22"],
@@ -116,6 +175,8 @@ beforeEach(() => {
     ["root.txt", "r"],
   ]);
   requests = [];
+  contentTypes = new Map();
+  undated = new Set();
   vi.stubGlobal("fetch", vi.fn(fakeFetch));
 });
 
@@ -124,6 +185,44 @@ afterEach(() => {
 });
 
 describe("Storage browser", () => {
+  it("says the files failed to load instead of showing an empty folder, and retries", async () => {
+    listError = errorResponse(500, "INTERNAL", "Storage is down");
+    const user = userEvent.setup();
+    renderStorage();
+
+    expect(await screen.findByText("Couldn't load files")).toBeInTheDocument();
+    expect(screen.getByText("Storage is down")).toBeInTheDocument();
+    expect(screen.queryByText("No files found")).not.toBeInTheDocument();
+
+    listError = null;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByText("root.txt", { selector: "td *" });
+  });
+
+  it("shows the folder trail only inside a folder", async () => {
+    const user = userEvent.setup();
+    renderStorage();
+    await screen.findByText("root.txt", { selector: "td *" });
+    // At the root a trail would be a lone home button to where you already are.
+    expect(screen.queryByRole("button", { name: "Go to root folder" })).not.toBeInTheDocument();
+
+    await user.click(within(rowOf("a")).getByRole("button", { name: "a" }));
+    await screen.findByText("one.txt", { selector: "td *" });
+    await user.click(screen.getByRole("button", { name: "Go to root folder" }));
+    await screen.findByText("root.txt", { selector: "td *" });
+  });
+
+  it("shows a dash, not 1970, for a file whose date the store does not know", async () => {
+    undated.add("root.txt");
+    renderStorage();
+    await screen.findByText("root.txt", { selector: "td *" });
+
+    const cells = within(rowOf("root.txt")).getAllByRole("cell");
+    expect(cells.map((cell) => cell.textContent)).toContain("-");
+    expect(rowOf("root.txt")).not.toHaveTextContent("1970");
+    expect(cardOf("root.txt")).not.toHaveTextContent("1970");
+  });
+
   it("drops a selection made in another folder, so a path change can never delete it", async () => {
     const user = userEvent.setup();
     const { navigate } = renderStorage("?path=a/");
@@ -202,7 +301,10 @@ describe("Storage browser", () => {
       "Rename a.txt",
       "Delete a.txt",
     ]);
-    expect(buttonNames(rowOf("docs"))).toEqual(["Delete folder docs"]);
+    expect(buttonNames(rowOf("docs"))).toEqual([
+      "Download folder docs as ZIP",
+      "Delete folder docs",
+    ]);
   });
 
   it("asks before deleting a single file, and keeps it when cancelled", async () => {
@@ -219,5 +321,98 @@ describe("Storage browser", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(requests.filter((r) => r.startsWith("DELETE"))).toEqual([]);
     expect(objects.has("root.txt")).toBe(true);
+  });
+});
+
+describe("Storage folder download", () => {
+  /** Record the links the page clicks instead of navigating jsdom. */
+  function captureLinks() {
+    const saved: Array<{ href: string; download: string }> = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push({ href: this.href, download: this.download });
+    });
+    return saved;
+  }
+
+  it("saves the ZIP the request returned, named after the folder", async () => {
+    // A link to the URL left downloading to the browser, which did nothing for
+    // some people; the page saves the bytes it already holds instead.
+    const user = userEvent.setup();
+    const saved = captureLinks();
+    const blobs = captureBlobs();
+    renderStorage();
+    await screen.findByText("root.txt", { selector: "td *" });
+
+    await user.click(within(rowOf("a")).getByRole("button", { name: "Download folder a as ZIP" }));
+
+    await waitFor(() =>
+      expect(saved).toEqual([{ href: "blob:http://localhost/1", download: "a.zip" }]),
+    );
+    expect(await blobs[0]!.text()).toBe("PK");
+    expect(requests.filter((request) => request.includes("folders/download"))).toEqual([
+      "GET /storage/folders/download",
+    ]);
+  });
+
+  it("shows the server's error and saves nothing when the ZIP request fails", async () => {
+    // A bare link would make the browser save this JSON as "download.json", with no message.
+    folderError = errorResponse(
+      429,
+      "RATE_LIMIT_EXCEEDED",
+      "Too many storage operations from this IP, please try again later.",
+    );
+    const user = userEvent.setup();
+    const saved = captureLinks();
+    renderStorage();
+    await screen.findByText("root.txt", { selector: "td *" });
+
+    await user.click(within(rowOf("a")).getByRole("button", { name: "Download folder a as ZIP" }));
+
+    expect(
+      await screen.findByText("Too many storage operations from this IP, please try again later."),
+    ).toBeInTheDocument();
+    expect(saved).toEqual([]);
+  });
+});
+
+describe("Storage view", () => {
+  /** Render with a tab for "View" to open, and give back the blobs it turns into URLs. */
+  function renderViewable() {
+    // jsdom has no window.open; "View" opens a tab and navigates it to a blob URL.
+    vi.spyOn(window, "open").mockReturnValue({ location: { href: "" }, close: () => {} } as never);
+    renderStorage();
+    return captureBlobs();
+  }
+
+  it.each([
+    ["report.html", "text/html"],
+    ["logo.svg", "image/svg+xml"],
+    ["feed.xml", "application/xml"],
+    ["app.js", "text/javascript"],
+  ])("never opens %s as %s, which would run script on the app's origin", async (name, type) => {
+    const user = userEvent.setup();
+    objects.set(name, "<script>alert(1)</script>");
+    contentTypes.set(name, type);
+    const blobs = renderViewable();
+    await screen.findByText(name, { selector: "td *" });
+
+    await user.click(within(rowOf(name)).getByRole("button", { name: `View ${name}` }));
+    await waitFor(() => expect(blobs).toHaveLength(1));
+
+    // A blob URL is same-origin: its type decides whether the browser parses it.
+    expect(blobs[0]!.type).not.toMatch(/html|svg|xml|javascript/i);
+  });
+
+  it("still opens a text file as text", async () => {
+    const user = userEvent.setup();
+    const blobs = renderViewable();
+    await screen.findByText("root.txt", { selector: "td *" });
+
+    await user.click(within(rowOf("root.txt")).getByRole("button", { name: "View root.txt" }));
+    await waitFor(() => expect(blobs).toHaveLength(1));
+
+    expect(blobs[0]!.type).toMatch(/^text\/plain/);
   });
 });

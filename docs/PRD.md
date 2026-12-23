@@ -181,8 +181,9 @@ Authenticated (groot's JWT cookie; passkeys optional):
 
 | Method | Path                                            | Purpose                                                             |
 | ------ | ----------------------------------------------- | ------------------------------------------------------------------- |
+| POST   | `/api/v1/auth/setup`                            | Create the owner (public; refused once an account exists)           |
 | POST   | `/api/v1/auth/login`                            | Sign in (the first sign-in creates the owner)                       |
-| POST   | `/api/v1/auth/logout`                           |                                                                     |
+| POST   | `/api/v1/auth/logout`                           | ends every session of the account, on every device                  |
 | GET    | `/api/v1/auth/me`                               | The signed-in user                                                  |
 | GET    | `/api/v1/projects`                              | List                                                                |
 | POST   | `/api/v1/projects`                              | Create                                                              |

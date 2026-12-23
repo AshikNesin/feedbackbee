@@ -17,6 +17,7 @@ import {
   ShellProvider,
 } from "@groot/shell/lib/shell-config";
 import { Login } from "@groot/shell/pages/auth/Login";
+import { Setup } from "@groot/shell/pages/auth/Setup";
 import { GrootUIProvider } from "@groot/ui/provider";
 import { BeeMark } from "./components/BeeMark";
 import { ProjectInbox } from "./pages/ProjectInbox";
@@ -82,6 +83,8 @@ function App() {
           <ShellProvider config={SHELL_CONFIG}>
             <Routes>
               <Route path="/login" element={<Login />} />
+              {/* Login sends a deployment without users here. */}
+              <Route path="/setup" element={<Setup />} />
               <Route
                 path="/"
                 element={

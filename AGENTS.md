@@ -52,11 +52,11 @@ Use **pnpm** for everything. Don't call `vp` directly (use `pnpm check`,
   pinned devDependencies (`capture_js.ts` ← `modern-screenshot`, `record_js.ts`
   ← `@rrweb/record`, `player_js.ts` ← `rrweb-player`).
 - **A change to a managed surface needs a changeset** (`pnpm changeset`, or a
-  reason under `.changeset/no-release/`); `pnpm check:changesets` enforces it.
+  reason under `.no-release/`); `pnpm check:changesets` enforces it.
 
 ## Rules and their enforcers
 
-R1 to R9 are groot's lint rules in `scripts/lint/boundaries.ts` (synced), run
+R1 to R11 are groot's lint rules in `scripts/lint/boundaries.ts` (synced), run
 by `pnpm check`.
 
 | Rule                                                                               | Enforcer                               |
@@ -66,10 +66,13 @@ by `pnpm check`.
 | Read env through core `env`, never `process.env`.                                  | R3                                     |
 | Import `cn` from `@groot/ui/lib/utils`.                                            | R4                                     |
 | Render breadcrumbs with `Breadcrumbs` from `@groot/ui/breadcrumb`.                 | R5a, R5b, R5c                          |
+| UI primitives (Base UI, Radix, cmdk) only in `packages/ui`; pages use `@groot/ui`. | R10                                    |
 | No transactions in `packages/`; D1 has none.                                       | R7                                     |
 | Only `bootstrap()` sets `db`; never open a driver outside `db/`.                   | R8a, R8b                               |
 | Only the session guard sets the `SESSION_INVALID` code.                            | R9                                     |
+| Use `dayjs` for date arithmetic and part extraction.                               | R11                                    |
 | UI colors come from design tokens.                                                 | `pnpm check:tokens`                    |
+| Every GitHub Action is pinned to a commit SHA, never a tag.                        | `pnpm check:action-pinning`            |
 | Code and every test under `tests/` typecheck (`tests/worker` via `typecheck:app`). | `pnpm verify:static`                   |
 | No unused file or export.                                                          | `pnpm check:dead`                      |
 | Every path, link and `pnpm` script a FeedbackBee doc names exists.                 | `pnpm check:doc-refs`                  |
@@ -82,7 +85,8 @@ Production is Cloudflare Workers (`apps/web/src/server/entry.worker.ts`): D1,
 the `MEDIA` R2 bucket, Static Assets for the dashboard SPA. Configure the
 required `FEEDBACKBEE_ENCRYPTION_KEY` secret before registering or using the GitHub
 App. `worker/boot.ts` fills groot's `JWT_SECRET_KEY` / `ADMIN_AUTH_KEY` from
-core's `kv` table and `ORIGIN` / `RP_ID` from the first request when unset;
+core's `kv` table when unset (an `ADMIN_AUTH_KEY` under core's 32-character
+minimum counts as unset) and `ORIGIN` from the first request;
 production should set `ORIGIN` explicitly to its canonical HTTPS URL for GitHub
 App registration callbacks. Local registration also needs an HTTPS tunnel and
 an explicit tunnel `ORIGIN`.

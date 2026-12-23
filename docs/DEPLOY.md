@@ -56,7 +56,9 @@ keys.
 Database migrations apply on the Worker's first request
 (`apps/web/src/server/worker/boot.ts`), so there is no separate migrate step.
 Groot's production secrets (`JWT_SECRET_KEY`, `ADMIN_AUTH_KEY`) are generated
-on first boot and kept in D1. `ORIGIN` / `RP_ID` (used by passkeys) default to
+on first boot and kept in D1. If you set `ADMIN_AUTH_KEY` yourself (it guards
+`/api/v1/auth/users`, for adding accounts), use at least 32 characters: a shorter
+one is ignored and the generated key applies. `ORIGIN` / `RP_ID` (used by passkeys) default to
 the host of the first request, but explicitly set production `ORIGIN` to the
 canonical public HTTPS URL before connecting GitHub. The App registration
 callback must use that public URL. Set `ORIGIN` and other overrides in Worker
@@ -88,8 +90,8 @@ Settings, then Builds, then API token.
 ## Self-check after deploy
 
 - `GET /health` returns `{"status":"ok",...}`.
-- Open `/app` on the deployed URL and sign in first (`/` is the FeedbackBee website). **The first email and password you
-  submit create the owner account**, so do this before anyone else sees the URL.
+- Open `/app` on the deployed URL (`/` is the FeedbackBee website). While there are no accounts it shows
+  **Create your account**, and that account is the owner, so do this before anyone else sees the URL.
   After that, sign-in only accepts existing accounts. You can add a passkey under
   Settings, then Security.
 - Visit `/demo`. It provisions a `demo` project (repo `octocat/hello-world`)
