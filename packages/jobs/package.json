@@ -1,6 +1,6 @@
 {
   "name": "@groot/jobs",
-  "version": "3.0.0",
+  "version": "3.2.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -51,8 +51,9 @@
     "@tanstack/react-query": "^5.104.5",
     "console-feed": "^3.8.0",
     "croner": "^11.0.0",
+    "dayjs": "^1.11.23",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.17",
+    "hono": "^5.0.0",
     "lucide-react": "^1.61.0",
     "nuqs": "^2.10.2",
     "react": "^19.3.1",

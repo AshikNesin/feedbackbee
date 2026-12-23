@@ -7,6 +7,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { env } from "@groot/core/env";
 import { config } from "@groot/core/config";
 import { logger } from "@groot/core/logger";
+import { startLogExportFromEnv } from "@groot/core/logger/otlp";
 import { markShuttingDown } from "@groot/core/app";
 import type { ErrorReporter } from "@groot/core/errors";
 import { localStorage, uploadsRoot } from "@groot/core/storage/node";
@@ -52,6 +53,9 @@ if (config.sentry.dsn) {
   });
   captureException = (error, extra) => Sentry.captureException(error, { extra });
 }
+// OpenTelemetry log export, on when OTEL_EXPORTER_OTLP_(LOGS_)ENDPOINT is set.
+const logExport = startLogExportFromEnv();
+
 const port = config.app.port;
 const clientRoot = path.resolve(process.cwd(), "apps/web");
 
@@ -78,17 +82,27 @@ async function main(): Promise<void> {
       );
   }
 
+  // The process is `serving`, then `draining` from the first SIGTERM/SIGINT
+  // until it exits. A second signal while draining exits at once instead of
+  // starting a second drain that would cut the first short.
+  let lifecycle: "serving" | "draining" = "serving";
   const shutdown = async (signal: string) => {
+    if (lifecycle === "draining") {
+      logger.warn(`${signal} received while shutting down. Exiting now.`);
+      process.exit(1);
+    }
+    lifecycle = "draining";
     logger.info(`${signal} received. Shutting down gracefully...`);
     markShuttingDown();
     // Give the load balancer a moment to stop routing traffic here.
     if (isProduction) await new Promise((r) => setTimeout(r, 2000));
     await stopWorkers();
     await new Promise<void>((resolve) => server.close(() => resolve()));
+    await logExport?.stop();
     process.exit(0);
   };
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
-    process.once(signal, () => void shutdown(signal));
+    process.on(signal, () => void shutdown(signal));
   }
 }
 

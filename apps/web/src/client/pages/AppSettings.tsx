@@ -7,7 +7,10 @@ import {
 import { GithubSettings } from "../features/github/GithubSettings";
 import { NotificationSettings } from "../features/notifications/NotificationSettings";
 
-/** FeedbackBee's own sections first, then groot's account, appearance, security and configuration. */
+/**
+ * FeedbackBee's own sections first, then groot's account, appearance, security
+ * and configuration. Not groot's MCP section: this app serves no MCP endpoint.
+ */
 const SECTIONS: SettingsSection[] = [
   {
     id: "github",
@@ -37,7 +40,7 @@ const SECTIONS: SettingsSection[] = [
     ],
     element: <NotificationSettings />,
   },
-  ...DEFAULT_SETTINGS_SECTIONS,
+  ...DEFAULT_SETTINGS_SECTIONS.filter((section) => section.id !== "mcp"),
 ];
 
 export function AppSettings() {

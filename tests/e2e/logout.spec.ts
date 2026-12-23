@@ -1,38 +1,15 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { signIn } from "./helpers";
 
-test.describe("Logout (authenticated)", () => {
-  test.beforeEach(async ({ page }) => {
-    // Login before each test
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("demo@example.com");
-    await page.getByLabel(/password/i).fill("demo@example.com");
-    await page.getByRole("button", { name: "Sign In", exact: true }).click();
-    await page.waitForURL(/\/(todos|dashboard)/);
-  });
+test("logging out ends the session", async ({ page }) => {
+  await signIn(page);
+  await page
+    .getByRole("button", { name: /demo user/i })
+    .last()
+    .click();
+  await page.getByRole("menuitem", { name: /log out/i }).click();
+  await expect(page).toHaveURL(/\/app\/login/);
 
-  async function openUserMenu(page: import("@playwright/test").Page) {
-    // Sidebar footer trigger: avatar initial + user name + ellipsis icon
-    await page
-      .getByRole("button", { name: /demo user/i })
-      .last()
-      .click();
-  }
-
-  test("can log out from the user menu", async ({ page }) => {
-    await openUserMenu(page);
-    await page.getByRole("menuitem", { name: /log out/i }).click();
-
-    await expect(page).toHaveURL(/.*login.*/);
-    await expect(page.getByRole("heading", { name: /welcome back/i })).toBeVisible();
-  });
-
-  test("protected pages redirect to login after logout", async ({ page }) => {
-    await openUserMenu(page);
-    await page.getByRole("menuitem", { name: /log out/i }).click();
-    await expect(page).toHaveURL(/.*login.*/);
-
-    // Session is gone — navigating to a protected page bounces back to /login
-    await page.goto("/todos");
-    await expect(page).toHaveURL(/.*login.*/);
-  });
+  await page.goto("/app/projects");
+  await expect(page).toHaveURL(/\/app\/login/);
 });

@@ -5,6 +5,7 @@ import { Download, Edit3, Eye, Trash2, type LucideIcon } from "lucide-react";
 import { useAction } from "@groot/shell/lib/feedback";
 import {
   downloadFile,
+  downloadFolder,
   storageApi,
   storageKeys,
   useStorageFiles,
@@ -66,12 +67,16 @@ export interface StorageBrowserActions {
   removeSelection: () => Promise<void>;
   view: (file: StorageFile) => Promise<void>;
   download: (file: StorageFile) => Promise<void>;
+  /** Save a folder (a listing entry, or `""` for the root) as a ZIP. */
+  downloadFolder: (folderKey: string) => void;
 }
 
 export interface StorageBrowser {
   /** The open folder's listing, folders first. */
   files: StorageFile[];
   isLoading: boolean;
+  /** Why the listing failed to load, while there is no earlier listing to show. */
+  loadError: string | null;
   /** The open folder: `""` for the root, else a path ending with `/`. */
   path: string;
   crumbs: StorageCrumb[];
@@ -259,6 +264,12 @@ export function useStorageBrowser({ onView }: StorageBrowserOptions = {}): Stora
     fallback: "Unable to download file",
   });
 
+  const downloadZip = useAction((folderKey: string) => downloadFolder(folderKey), {
+    success: { title: "Downloaded", description: "Folder downloaded as a ZIP" },
+    errorTitle: "Download failed",
+    fallback: "Unable to download folder",
+  });
+
   const actions: StorageBrowserActions = {
     open: (folder) => void setPath(folder),
     refresh: () => void listing.refetch(),
@@ -279,11 +290,19 @@ export function useStorageBrowser({ onView }: StorageBrowserOptions = {}): Stora
       else await view.run(file);
     },
     download: async (file) => void (await download.run(file)),
+    downloadFolder: (folderKey) => void downloadZip.run(folderKey),
   };
 
   const fileActions = (file: StorageFile): FileAction[] =>
     file.isDirectory
       ? [
+          {
+            id: "download",
+            label: "Download",
+            ariaLabel: `Download folder ${file.name} as ZIP`,
+            icon: Download,
+            run: () => actions.downloadFolder(file.key),
+          },
           {
             id: "delete",
             label: "Delete folder",
@@ -328,6 +347,12 @@ export function useStorageBrowser({ onView }: StorageBrowserOptions = {}): Stora
   return {
     files,
     isLoading: listing.isLoading,
+    loadError:
+      listing.isError && !listing.data
+        ? listing.error instanceof Error
+          ? listing.error.message
+          : "The files could not be listed."
+        : null,
     path,
     crumbs,
     selection,

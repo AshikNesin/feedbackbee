@@ -115,27 +115,35 @@ export function FeedbackRow({
 
           <div className="flex flex-wrap gap-2 empty:hidden">
             {item.issueUrl && (
-              <Button variant="outline" size="sm" asChild>
-                <a href={item.issueUrl} target="_blank" rel="noreferrer">
-                  <CircleDot className="size-3.5" />
-                  Issue #{item.issueNumber}
-                </a>
+              <Button
+                variant="outline"
+                size="sm"
+                render={<a href={item.issueUrl} target="_blank" rel="noreferrer" />}
+              >
+                <CircleDot className="size-3.5" />
+                Issue #{item.issueNumber}
               </Button>
             )}
             {replay && (
-              <Button variant="outline" size="sm" asChild>
-                <a href={`/replay/${item.recordingKey}`} target="_blank" rel="noreferrer">
-                  <Play className="size-3.5" />
-                  Watch replay
-                </a>
+              <Button
+                variant="outline"
+                size="sm"
+                render={
+                  <a href={`/replay/${item.recordingKey}`} target="_blank" rel="noreferrer" />
+                }
+              >
+                <Play className="size-3.5" />
+                Watch replay
               </Button>
             )}
             {item.reporterEmail && (
-              <Button variant="outline" size="sm" asChild>
-                <a href={`mailto:${item.reporterEmail}`}>
-                  <Mail className="size-3.5" />
-                  Reply
-                </a>
+              <Button
+                variant="outline"
+                size="sm"
+                render={<a href={`mailto:${item.reporterEmail}`} />}
+              >
+                <Mail className="size-3.5" />
+                Reply
               </Button>
             )}
           </div>

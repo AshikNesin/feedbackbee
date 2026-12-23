@@ -102,12 +102,7 @@ export function ProjectSettingsDialog({
             <Field label="Name" htmlFor="ps-name">
               <Input id="ps-name" value={name} required onChange={(e) => setName(e.target.value)} />
             </Field>
-            <GithubRepositorySelect
-              id="ps-repo"
-              value={githubRepo}
-              required
-              onChange={setGithubRepo}
-            />
+            <GithubRepositorySelect id="ps-repo" value={githubRepo} onChange={setGithubRepo} />
             <Field
               label="Issue labels"
               description="Leave one empty to file that kind without a label."

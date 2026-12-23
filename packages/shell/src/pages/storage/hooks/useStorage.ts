@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiClient } from "@groot/shell/lib/api";
+import { apiClient, buildUrl } from "@groot/shell/lib/api";
 // Leaf module, not the `@groot/core/storage` barrel: the barrel's graph
 // reaches the server middlewares (`node:async_hooks`), which the client
-// tsconfig has no types for.
+// tsconfig has no types for. It is zod-only, so its one function is safe here.
+import { isActiveContentType } from "@groot/core/storage/storage.schema";
 import type { FileInfo, UploadFilesResult } from "@groot/core/storage/storage.schema";
 
 /** Aliases of the core wire types in `@groot/core/storage` (type-only
@@ -42,16 +43,43 @@ export const storageApi = {
     apiClient.put<{ newPath: string }>("/storage/files/rename", { oldPath, newPath }),
   /** The file's bytes, typed by the response's content type. */
   blob: (filePath: string) => apiClient.getBlob("/storage/files/download", { filePath }),
+  /** The folder as a ZIP; `""` is the whole bucket. */
+  folderZip: (folderPath: string) =>
+    apiClient.getBlob("/storage/folders/download", { folderPath: folderPath || undefined }),
+  /** Where the folder's ZIP is served; `""` is the whole bucket. */
+  folderZipUrl: (folderPath: string) =>
+    buildUrl("/storage/folders/download", { folderPath: folderPath || undefined }),
 };
 
-/** Save a file to the person's downloads through a temporary blob URL. Rejects on failure. */
-export async function downloadFile(filePath: string, name: string): Promise<void> {
-  const blobUrl = window.URL.createObjectURL(await storageApi.blob(filePath));
+/** Save `blob` to the person's downloads as `name`, through a temporary blob URL. */
+function saveBlob(blob: Blob, name: string): void {
+  const blobUrl = window.URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = blobUrl;
   link.download = name;
   link.click();
-  window.URL.revokeObjectURL(blobUrl);
+  // Revoked later, not at once: some browsers read the URL after `click()` returns.
+  setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60_000);
+}
+
+/**
+ * Save a folder as a ZIP named after it (`docs/` → `docs.zip`, the root →
+ * `storage.zip`). Rejects with the `ApiError` when the server refuses (a 404,
+ * a 429 from the rate limiter, a 500) or the archive breaks off mid-way.
+ *
+ * The page reads the archive itself and saves it from memory, as
+ * `downloadFile` does. A link to the URL, left for the browser to download,
+ * saved an error response as "download.json" with no message, and in some
+ * browsers did nothing at all.
+ */
+export async function downloadFolder(folderPath: string): Promise<void> {
+  const name = folderPath.replace(/\/$/, "").split("/").pop() || "storage";
+  saveBlob(await storageApi.folderZip(folderPath), `${name}.zip`);
+}
+
+/** Save a file to the person's downloads through a temporary blob URL. Rejects on failure. */
+export async function downloadFile(filePath: string, name: string): Promise<void> {
+  saveBlob(await storageApi.blob(filePath), name);
 }
 
 /**
@@ -65,15 +93,27 @@ function withTextCharset(blob: Blob): Blob {
 }
 
 /**
+ * A blob URL is a document of this app's origin, so a blob typed as HTML or
+ * SVG would run the file's script with the viewer's session. That is why the
+ * download route sends such files as attachments; a blob URL drops that
+ * header. Show their source instead: same bytes, a type no browser executes.
+ */
+function asViewable(blob: Blob): Blob {
+  if (!isActiveContentType(blob.type)) return withTextCharset(blob);
+  return new Blob([blob], { type: "text/plain;charset=utf-8" });
+}
+
+/**
  * Open a file in a new tab. Opens the tab before the first await so the
  * browser ties it to the click's user activation (opening after an await is
- * popup-blocked); a blocked popup falls back to the same tab. Rejects on
+ * popup-blocked); a blocked popup falls back to the same tab. A file that
+ * could run script (HTML, SVG, XML, JS) opens as plain text. Rejects on
  * failure, after closing the empty tab.
  */
 export async function viewFile(filePath: string): Promise<void> {
   const win = window.open("", "_blank");
   try {
-    const blobUrl = window.URL.createObjectURL(withTextCharset(await storageApi.blob(filePath)));
+    const blobUrl = window.URL.createObjectURL(asViewable(await storageApi.blob(filePath)));
     if (win) win.location.href = blobUrl;
     else window.location.href = blobUrl;
     // The tab has loaded the blob by the time this fires; release it so the

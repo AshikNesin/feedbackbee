@@ -12,13 +12,25 @@ beforeAll(() => {
 });
 afterAll(() => network.disable());
 
+test("the first sign-in needs a password a new account may have", async () => {
+  const res = await SELF.fetch(`${ORIGIN}/api/v1/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email: OWNER.email, password: "short" }),
+  });
+  expect(res.status).toBe(400);
+  expect(await res.text()).toContain("Password must be at least 6 characters");
+  const owners = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first<{ n: number }>();
+  expect(owners?.n).toBe(0);
+});
+
 test("the first sign-in creates the owner; later strangers are refused", async () => {
   const cookie = await login();
   expect(cookie).toMatch(/^token=/);
 
   const me = await api(cookie, "/auth/me");
   expect(me.status).toBe(200);
-  expect(me.body.data.email).toBe(OWNER.email);
+  expect(me.body.data).toMatchObject({ email: OWNER.email, isAdmin: true });
 
   const stranger = await SELF.fetch(`${ORIGIN}/api/v1/auth/login`, {
     method: "POST",

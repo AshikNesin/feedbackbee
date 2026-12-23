@@ -1,30 +1,31 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { signIn } from "./helpers";
 
-test.describe("Login page", () => {
-  test("login page loads", async ({ page }) => {
-    await page.goto("/login");
-    await expect(page.getByRole("heading", { name: /welcome back/i })).toBeVisible();
-  });
+test("a signed-out visitor is sent to the login page", async ({ page }) => {
+  await page.goto("/app/projects");
+  await expect(page).toHaveURL(/\/app\/login/);
+  await expect(page.getByRole("heading", { name: /welcome back/i })).toBeVisible();
+});
 
-  test("can login with test user", async ({ page }) => {
-    await page.goto("/login");
+test("signs in with email and password", async ({ page }) => {
+  await signIn(page);
+  await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+});
 
-    await page.getByLabel(/email/i).fill("demo@example.com");
-    await page.getByLabel(/password/i).fill("demo@example.com");
-    await page.getByRole("button", { name: "Sign In", exact: true }).click();
+test("wrong credentials show an error and stay on the login page", async ({ page }) => {
+  await page.goto("/app/login");
+  await page.getByLabel(/email/i).fill("wrong@example.com");
+  await page.getByLabel(/password/i).fill("wrongpassword");
+  await page.getByRole("button", { name: "Sign In", exact: true }).click();
+  await expect(page.getByText("Invalid email or password.")).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/login/);
+});
 
-    // Should redirect after successful login
-    await expect(page).not.toHaveURL(/.*login.*/);
-  });
-
-  test("shows error with invalid credentials", async ({ page }) => {
-    await page.goto("/login");
-
-    await page.getByLabel(/email/i).fill("wrong@example.com");
-    await page.getByLabel(/password/i).fill("wrongpassword");
-    await page.getByRole("button", { name: "Sign In", exact: true }).click();
-
-    // Should stay on login page
-    await expect(page).toHaveURL(/.*login.*/);
-  });
+test("a deployment without users opens the first-account form", async ({ page }) => {
+  await page.route("**/api/v1/auth/setup", (route) =>
+    route.fulfill({ json: { success: true, data: { needsSetup: true } } }),
+  );
+  await page.goto("/app");
+  await expect(page).toHaveURL(/\/app\/setup$/);
+  await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
 });

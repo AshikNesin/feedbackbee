@@ -3,7 +3,8 @@ import { db } from "@groot/core/database";
 import { Boom } from "@groot/core/errors";
 import { JOB_STATES, VALID_JOB_STATES, isValidJobState, type JobState } from "../lifecycle";
 import { jobs, jobLogs, jobSchedules, type JobLog, type JobSchedule } from "./schema";
-import { deleteJobLogs } from "./logger";
+import { deleteJobsWhere } from "./transitions";
+import { MAX_JOB_LOGS } from "./validation";
 import { getRegisteredHandlers } from "./worker";
 import type { GetJobsOptions, JobQueryResponse, JobStats } from "./types";
 
@@ -72,21 +73,24 @@ export async function getJobs(options: GetJobsOptions = {}): Promise<JobQueryRes
 
 export async function purgeJobsByState(options: { state: string }): Promise<number> {
   const state = assertState(options.state);
-  const deleted = await db.delete(jobs).where(eq(jobs.state, state)).returning({ id: jobs.id });
-  await deleteJobLogs(deleted.map((job) => job.id));
-  return deleted.length;
+  return (await deleteJobsWhere(eq(jobs.state, state))).length;
 }
 
 export async function getScheduledJobs(): Promise<JobSchedule[]> {
   return db.select().from(jobSchedules).orderBy(asc(jobSchedules.name));
 }
 
-export async function getJobLogs(options: { jobId: string; afterId?: number }): Promise<JobLog[]> {
+export async function getJobLogs(options: {
+  jobId: string;
+  afterId?: number;
+  limit?: number;
+}): Promise<JobLog[]> {
   const filters = [eq(jobLogs.jobId, options.jobId)];
   if (options.afterId) filters.push(gt(jobLogs.id, options.afterId));
   return db
     .select()
     .from(jobLogs)
     .where(and(...filters))
-    .orderBy(asc(jobLogs.id));
+    .orderBy(asc(jobLogs.id))
+    .limit(options.limit ?? MAX_JOB_LOGS);
 }

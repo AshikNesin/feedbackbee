@@ -1,17 +1,11 @@
 import { test, expect } from "@playwright/test";
+import { signIn } from "./helpers";
 
 test.describe("App settings (authenticated)", () => {
-  test.beforeEach(async ({ page }) => {
-    // Login before each test
-    await page.goto("/login");
-    await page.getByLabel(/email/i).fill("demo@example.com");
-    await page.getByLabel(/password/i).fill("demo@example.com");
-    await page.getByRole("button", { name: "Sign In", exact: true }).click();
-    await page.waitForURL(/\/(todos|dashboard)/);
-  });
+  test.beforeEach(({ page }) => signIn(page));
 
   test("create, edit, and persist a setting through the full round trip", async ({ page }) => {
-    await page.goto("/settings");
+    await page.goto("/app/settings/configuration");
     const key = `e2e.setting.${Date.now()}`;
 
     // Create — the editor should open with the new setting auto-selected

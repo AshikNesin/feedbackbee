@@ -105,7 +105,6 @@ export function NewProjectDialog({
             <GithubRepositorySelect
               id="np-repo"
               value={githubRepo}
-              required
               onChange={(repo) => {
                 setGithubRepo(repo);
                 setRepoError("");

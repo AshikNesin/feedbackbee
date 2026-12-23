@@ -31,12 +31,13 @@ describe("GitHub repository selection", () => {
 
     render(<GithubRepositorySelect id="repo" value="legacy/private" onChange={onChange} />);
 
-    expect(screen.getByRole("combobox")).toHaveTextContent("legacy/private (not accessible)");
+    const trigger = screen.getByRole("button", { name: "GitHub repo" });
+    expect(trigger).toHaveTextContent("legacy/private (not accessible)");
     expect(
       screen.getByText(/not accessible through the current GitHub App installation/),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("combobox"));
+    await user.click(trigger);
     expect(
       await screen.findByRole("option", { name: "legacy/private (not accessible)" }),
     ).toHaveAttribute("aria-disabled", "true");
@@ -50,10 +51,10 @@ it("filters by owner or repo, supports keyboard selection, and never accepts fre
   const onChange = vi.fn();
   mocks.useRepositories.mockReturnValue({ data: repositories, isPending: false, isError: false });
   render(<GithubRepositorySelect id="repo" value="" onChange={onChange} />);
-  const trigger = screen.getByRole("combobox");
+  const trigger = screen.getByRole("button", { name: "GitHub repo" });
   await user.click(trigger);
-  const search = screen.getByRole("combobox", { name: "Search repositories" });
-  expect(search).toHaveFocus();
+  const search = await screen.findByPlaceholderText("Search owner or repository…");
+  await waitFor(() => expect(search).toHaveFocus());
   await user.type(search, "ACME");
   expect(screen.getByRole("option", { name: "acme/current" })).toBeInTheDocument();
   expect(screen.queryByRole("option", { name: "other/payments" })).not.toBeInTheDocument();
@@ -68,6 +69,6 @@ it("filters by owner or repo, supports keyboard selection, and never accepts fre
   expect(onChange).toHaveBeenCalledExactlyOnceWith("other/payments");
   await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "false"));
   await user.click(trigger);
-  expect(screen.getByRole("combobox", { name: "Search repositories" })).toHaveValue("");
+  expect(await screen.findByPlaceholderText("Search owner or repository…")).toHaveValue("");
   expect(screen.getByRole("option", { name: "acme/current" })).toBeInTheDocument();
 });

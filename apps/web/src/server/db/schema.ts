@@ -1,13 +1,13 @@
-import { users } from "@groot/core/database/schema";
+import { kv, passkeys, timestamps, users } from "@groot/core/database/schema";
 import { index, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { timestamps } from "@groot/core/database/schema";
 
 /**
  * App-owned tables. This file is the single schema entry point for
- * drizzle-kit (see `drizzle.config.ts`): it re-exports the core tables so one
- * migration history covers everything. FeedbackBee does not use groot's job
- * queue, so the jobs tables are not part of it.
+ * drizzle-kit (see `drizzle.config.ts`): it re-exports the core tables the app
+ * uses so one migration history covers everything. FeedbackBee uses neither
+ * groot's job queue nor its MCP server, so their tables are not part of it.
  */
+export { kv, passkeys, users };
 
 export const FEEDBACK_KINDS = ["issue", "feature_request", "other"] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
@@ -116,8 +116,6 @@ export const rateLimits = sqliteTable("rate_limits", {
 export type Project = typeof projects.$inferSelect;
 export type Feedback = typeof feedback.$inferSelect;
 export type NewFeedback = typeof feedback.$inferInsert;
-
-export * from "@groot/core/database/schema";
 
 /** One end-user-owned GitHub App per deployment. Only ciphertext is persisted. */
 export const githubApps = sqliteTable("github_apps", {

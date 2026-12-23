@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { Folder, FolderPlus, Home, RefreshCw, Trash2, Upload } from "lucide-react";
 import { Button } from "@groot/ui/button";
 import { Breadcrumbs } from "@groot/ui/breadcrumb";
-import { EmptyState } from "@groot/ui/empty-state";
+import { EmptyState, ErrorState } from "@groot/ui/empty-state";
 import { SkeletonCard, SkeletonTable } from "@groot/ui/loading-skeleton";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@groot/ui/table";
 import { PageLayout } from "@groot/shell/components/layout/PageLayout";
@@ -23,8 +23,18 @@ interface StorageProps {
 }
 
 export function Storage({ onView }: StorageProps = {}) {
-  const { files, isLoading, path, crumbs, selection, dialog, actions, fileActions, pending } =
-    useStorageBrowser({ onView });
+  const {
+    files,
+    isLoading,
+    loadError,
+    path,
+    crumbs,
+    selection,
+    dialog,
+    actions,
+    fileActions,
+    pending,
+  } = useStorageBrowser({ onView });
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
 
   const onUploadChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -60,7 +70,8 @@ export function Storage({ onView }: StorageProps = {}) {
       title="Storage"
       description="Browse and manage your files and folders"
       actions={headerActions}
-      breadcrumb={breadcrumb}
+      // At the root the trail would be a lone home button to this very folder.
+      breadcrumb={crumbs.length > 0 ? breadcrumb : undefined}
       maxWidth="7xl"
     >
       {/* Action buttons */}
@@ -107,7 +118,9 @@ export function Storage({ onView }: StorageProps = {}) {
       </div>
 
       {/* File list */}
-      {isLoading ? (
+      {loadError !== null ? (
+        <ErrorState title="Couldn't load files" description={loadError} onRetry={actions.refresh} />
+      ) : isLoading ? (
         <>
           {/* Mobile card placeholders */}
           <div className="space-y-3 md:hidden">
